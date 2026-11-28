@@ -18,6 +18,7 @@ import {
 import { runStageCommand } from '../verification.js';
 import {
   DeliveryError,
+  ownData,
   setMachineRequestDiagnostics,
   getRateLimitDiagnostics,
   type RateLimitDiagnostics,
@@ -565,12 +566,6 @@ function buildClients(
   if (machineSession) machineClients.add(clients);
   if (role === 'author') authorGitTokens.set(clients, token);
   return clients;
-}
-
-function ownData(value: unknown, name: string): unknown {
-  if (typeof value !== 'object' || value === null || types.isProxy(value) || Array.isArray(value)) return undefined;
-  const descriptor = Object.getOwnPropertyDescriptor(value, name);
-  return descriptor && 'value' in descriptor ? descriptor.value : undefined;
 }
 
 function exactBranchProtectionAbsence(error: unknown): boolean {
