@@ -52,12 +52,7 @@ test(
         let index = 0;
         while (globals.has(words[index] ?? '')) index += 2;
         const command = words[index]!;
-        const commandPath =
-          command === 'merge'
-            ? words.slice(index, index + 3)
-            : command === 'plugin'
-              ? words.slice(index, index + 2)
-              : [command];
+        const commandPath = command === 'plugin' ? words.slice(index, index + 2) : [command];
         const help = execFileSync(process.execPath, [join(packageRoot, 'dist', 'cli.js'), ...commandPath, '--help'], {
           encoding: 'utf8',
           maxBuffer: 65536,

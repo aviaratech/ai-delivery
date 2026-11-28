@@ -1,6 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { GIT_EXECUTABLE, inertGitArguments, gitEnvironment } from '../gitProcess.js';
-import { execFileSync } from 'node:child_process';
 import { basename, dirname, join } from 'node:path';
 import {
   closeSync,
@@ -18,7 +16,6 @@ import {
 } from 'node:fs';
 import { z } from 'zod';
 
-export const DigestSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/u);
 export const ShaSchema = z.string().regex(/^[a-f0-9]{40}$/u);
 export const CoordinateSchema = z.object({ sha: ShaSchema, tree: ShaSchema }).strict();
 export type Coordinate = z.infer<typeof CoordinateSchema>;
@@ -43,16 +40,6 @@ export function digestValue(value: unknown): `sha256:${string}` {
 
 export function digestBytes(bytes: Uint8Array): `sha256:${string}` {
   return `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-}
-
-export function git(repoRoot: string, args: readonly string[]): string {
-  return execFileSync(GIT_EXECUTABLE, [...inertGitArguments(repoRoot), ...args], {
-    env: gitEnvironment(),
-    cwd: repoRoot,
-    encoding: 'utf8',
-    maxBuffer: 4 * 1024 * 1024,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }).trim();
 }
 
 export function assertPrivateFile(path: string, bounds?: { maxBytes?: number; expectedBytes?: number }): Buffer {
