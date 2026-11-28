@@ -15,6 +15,7 @@ import {
   DeliveryError,
   getRateLimitDiagnostics,
   getMachineRequestDiagnostics,
+  ownData,
   setMachineRequestDiagnostics,
   type RateLimitDiagnostics,
 } from './errors.js';
@@ -2476,8 +2477,7 @@ function localBatchFailureReason(error: unknown): string | undefined {
   const prototype: unknown = Object.getPrototypeOf(error);
   if (prototype === IssueValidationError.prototype) return 'Requested issue fields do not satisfy the issue contract.';
   if (prototype !== DeliveryError.prototype) return undefined;
-  const descriptor = Object.getOwnPropertyDescriptor(error, 'message');
-  const message: unknown = descriptor && 'value' in descriptor ? descriptor.value : undefined;
+  const message: unknown = ownData(error, 'message');
   if (typeof message !== 'string') return undefined;
   if (
     [

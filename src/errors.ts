@@ -63,9 +63,9 @@ export interface RateLimitDiagnostics {
   readonly remaining?: number;
 }
 
-function ownData(value: unknown, key: string): unknown {
-  if (typeof value !== 'object' || value === null || types.isProxy(value)) return undefined;
-  const descriptor = Object.getOwnPropertyDescriptor(value, key);
+export function ownData(value: unknown, name: string): unknown {
+  if (typeof value !== 'object' || value === null || types.isProxy(value) || Array.isArray(value)) return undefined;
+  const descriptor = Object.getOwnPropertyDescriptor(value, name);
   return descriptor && 'value' in descriptor ? descriptor.value : undefined;
 }
 
@@ -126,11 +126,7 @@ export function setMachineRequestDiagnostics(
   },
 ): void {
   if (!(error instanceof DeliveryError) || diagnostics.has(error)) return;
-  const data = (name: string): unknown => {
-    if (typeof input !== 'object' || input === null || types.isProxy(input) || Array.isArray(input)) return undefined;
-    const descriptor = Object.getOwnPropertyDescriptor(input, name);
-    return descriptor && 'value' in descriptor ? descriptor.value : undefined;
-  };
+  const data = (name: string): unknown => ownData(input, name);
   const member = <T extends string>(value: unknown, allowed: readonly T[]): T | 'UNKNOWN' =>
     typeof value === 'string' && allowed.includes(value as T) ? (value as T) : 'UNKNOWN';
   const status = data('status'),
