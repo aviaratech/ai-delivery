@@ -1,8 +1,8 @@
 # Contributing to ai-delivery
 
-Use an isolated worktree and follow [repository policy](AGENTS.md) and existing host permissions. Tool installation, hook setup and host activation require separate authorization.
+Work in an isolated worktree under [repository policy](AGENTS.md) and existing host permissions. Installing tools or hooks and activating hosts need separate authorization.
 
-The controller requires Node **24.21.0** and npm **11.19.0**. Node **26.2.0** is a distinct public-library consumer prerequisite. With both runtimes already installed:
+The controller needs Node **24.21.0** and npm **11.19.0**; public-library consumers also need Node **26.2.0**. With both installed:
 
 ```sh
 nvm use 26.2.0
@@ -15,18 +15,18 @@ npm --version
 npm ci --ignore-scripts --no-audit --no-fund
 ```
 
-Missing or incompatible prerequisites stop checks; the runner never installs dependencies implicitly.
+Checks stop on missing or incompatible prerequisites and never install dependencies.
 
-Run fast checks with an explicit selection for the changed contracts and fresh owned results outside the checkout:
+Fast checks take an explicit selection for the changed contracts and fresh owned results outside the checkout:
 
 ```sh
 npm run checks:fast -- --test-file dist/contributorChecks.test.js --test-file dist/stagedChecks.test.js --results-dir /owned/new/local-results
 ```
 
-Choose files deliberately. Add `--build-plugin` only when selected contracts require the bundle. Real-install/archive cases belong to qualification. Do not run the full local suite per change. See [runner options](scripts/checks.mjs) and the [optional staged hook](scripts/pre-commit.mjs).
+Add `--build-plugin` only when a selected contract needs the bundle. Real-install/archive cases belong to qualification; never run the full local suite per change. See [runner options](scripts/checks.mjs) and the [optional staged hook](scripts/pre-commit.mjs).
 
-Existing [GitHub CI](.github/workflows/ci.yml) runs `npm run checks`. Merge requires current independent review and green required `checks`/`secrets` on the candidate and current base; local results cannot replace them. Inspect retained results and prove owned quiescence before retrying uncertain operations.
+Merge needs current independent review and green required `checks`/`secrets` from [GitHub CI](.github/workflows/ci.yml) on the candidate and current base; local results can't replace them. Before retrying an uncertain operation, inspect retained results and prove owned quiescence.
 
-Fast/focused success never qualifies a package. [Qualification](scripts/current-qualification.mjs) and [publication](.github/workflows/release.yml) are separate, explicitly authorized stages. Publication consumes independently accepted source/version/archive and the original successful artifact. Preserve confidentiality, archive, cleanup and host-policy gates; never substitute later reruns or silently replace accepted archives. Any packaged-file edit, including this guide, changes the candidate and requires independent qualification before release.
+Fast/focused success never qualifies a package. [Qualification](scripts/current-qualification.mjs) and [publication](.github/workflows/release.yml) are separate, explicitly authorized stages; publication consumes the independently accepted source/version/archive and its original successful artifact, never a later rerun or silently swapped archive. Keep the confidentiality, archive, cleanup and host-policy gates. Any packaged-file edit, this guide included, needs fresh independent qualification before release.
 
-Before every publish, run `npm run build && node scripts/release-smoke.mjs` with the GitHub login you publish from. It creates a throwaway `--draft` issue in aviaratech/ai-delivery through the packed CLI, reads it back and closes it, then prints one `PASS` or `FAIL` line and exits non-zero on failure. Pass `--identity <name>` if you normally do. Publication does not proceed on a `FAIL`; close any issue it names by hand. CI does not run it: the Actions token cannot read the organization Project every command loads first (0.3.39 shipped with `issue_create` broken).
+Before every publish, run `npm run build && node scripts/release-smoke.mjs` as your publishing GitHub login (with your usual `--identity <name>`). [It](scripts/release-smoke.mjs) round-trips a throwaway `--draft` issue through the packed CLI and prints `PASS` or `FAIL`. Never publish on a `FAIL`; close any issue it names by hand. CI can't: its Actions token can't read the organization Project every command loads.
