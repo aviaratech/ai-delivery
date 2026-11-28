@@ -354,7 +354,6 @@ export const ReadyIssue = IssueFields.extend({
   .superRefine(secretRule)
   .superRefine(readyRules)
   .meta({ anyOf: [{ properties: { epic: { const: true } }, required: ['epic'] }, { required: ['points'] }] });
-export type ReadyIssueData = z.output<typeof ReadyIssue>;
 const ReadySemantics = IssueFields.superRefine(secretRule).superRefine(readyRules);
 /** Portable structural schemas; semantic refinements are enforced by the write/readiness boundary. */
 export const ISSUE_JSON_SCHEMAS = {

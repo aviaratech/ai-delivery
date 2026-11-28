@@ -30,7 +30,6 @@ export interface NativeIssueMetadataRest {
 }
 
 export type NativePointValue = number;
-export type NativePriorityValue = string;
 
 interface RawIssueField {
   data_type?: unknown;
