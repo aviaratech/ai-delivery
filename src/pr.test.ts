@@ -659,7 +659,7 @@ describe('remote GitHub lifecycle', () => {
           (context.clients.rest.repos as Record<string, unknown>).get = trap('repos.get');
           for (const name of ['create', 'get', 'list'])
             (context.clients.rest.pulls as Record<string, unknown>)[name] = trap(`pulls.${name}`);
-          (context.clients as Record<string, unknown>).graphql = trap('graphql');
+          (context.clients as unknown as Record<string, unknown>).graphql = trap('graphql');
           await assert.rejects(publishPr(context, { issueNumber: 17, draft: false, dryRun }), (error: Error) => {
             assert.equal((JSON.parse(error.message) as { failures: { code: string }[] }).failures[0]?.code, 'ownerOk');
             return true;
