@@ -669,16 +669,19 @@ test('Prior work round-trips after Extends', () => {
   assert.deepEqual(parseIssueBody(body, { title: issue.title }).issue.priorWork, issue.priorWork);
 });
 
-test('a moneyPath ticket is Ready only with an https Owner OK link, which round-trips', () => {
-  const link = 'https://github.com/aviaratech/ai/issues/5842#issuecomment-1';
-  const ownerOkFailures = (value: object) =>
-    validateIssue({ ...builderReady(), ...value }).failures.filter((f) => f.code === 'ownerOk');
-  assert.deepEqual(ownerOkFailures({ moneyPath: true, ownerOk: [link] }), []);
-  assert.deepEqual(ownerOkFailures({}), []);
+test('a moneyPath ticket is Ready without an Owner OK but warns until an https link is set, which round-trips', () => {
+  const link = 'https://github.com/aviaratech/operating-model/issues/16#issuecomment-7401711854';
+  const ownerOkWarnings = (value: object) =>
+    issueWarnings(IssueFields.parse({ ...builderReady(), ...value })).filter((w) => w.code === 'ownerOk');
+  const moneyPath = { ...builderReady(), moneyPath: true };
+  assert.ok(requireIssue(moneyPath, { requireBuilder: true }));
+  assert.deepEqual(validateIssue(moneyPath).failures, []);
+  assert.deepEqual(ownerOkWarnings({ moneyPath: true, ownerOk: [link] }), []);
+  assert.deepEqual(ownerOkWarnings({}), []);
   for (const ownerOk of [undefined, ['Paul said yes']])
     assert.deepEqual(
-      ownerOkFailures({ moneyPath: true, ownerOk }).map((f) => f.fixHint),
-      ["Link the owner's comment that OKs this ticket's live-effect line, or set moneyPath to false."],
+      ownerOkWarnings({ moneyPath: true, ownerOk }).map((w) => w.fixHint),
+      ["Link the owner's comment that OKs this ticket's live-effect line in ownerOk before its PR is marked ready."],
     );
   const issue = IssueFields.parse({ ...builderReady(), moneyPath: true, ownerOk: [link] });
   const body = renderIssueBody(issue);

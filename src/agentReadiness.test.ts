@@ -99,6 +99,14 @@ test('a legacy Ready issue without builder is ready and warns builder.unset; a b
   assert.deepEqual(result.warnings, []);
 });
 
+test('a moneyPath issue with no Owner OK is ready and carries the ownerOk warning', () => {
+  const issue = IssueFields.parse({ ...builderReady(), moneyPath: true });
+  const result = evaluate({ title: issue.title, body: renderIssueBody(issue) });
+  assert.equal(result.ready, true);
+  assert.deepEqual(result.failures, []);
+  assert.ok(result.warnings.some((w) => w.code === 'ownerOk'));
+});
+
 test('an already-Ready issue with a local path, no Prior work and a long contract is ready and warns', () => {
   const issue = {
     ...builderReady(),

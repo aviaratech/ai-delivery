@@ -4,6 +4,8 @@ import { publishPr, prChecks } from './pr.js';
 import type { DeliveryContext } from './issue.js';
 import { digestValue } from './delivery/common.js';
 import * as prReaders from './pr.js';
+import { IssueFields, renderIssueBody } from './issueContract.js';
+import { builderReady } from './fixtures/builderReady.js';
 
 it('PR markers require their exact canonical footer', () => {
   const bodyMarker = Reflect.get(prReaders, 'hasDeliveryPrMarker') as ((body: string) => boolean) | undefined;
@@ -627,6 +629,59 @@ describe('remote GitHub lifecycle', () => {
       data: input.page === 2 ? [{ number: 24 }] : Array.from({ length: 100 }, () => ({ number: 23 })),
     })) as unknown as typeof context.clients.rest.pulls.list;
     await assert.rejects(publishPr(context, { issueNumber: 17, dryRun: true }), /conflict/u);
+  });
+  describe('a moneyPath issue without an Owner OK link', () => {
+    const link = 'https://github.com/aviaratech/operating-model/issues/16#issuecomment-7401711854';
+    function moneyPathContext(ownerOk?: string[]) {
+      const { context } = fixture();
+      const issue = IssueFields.parse({ ...builderReady(), moneyPath: true, ownerOk });
+      context.clients.rest.issues.get = (async () => ({
+        data: {
+          number: 17,
+          state: 'open',
+          node_id: 'ISSUE',
+          title: issue.title,
+          body: renderIssueBody(issue),
+          html_url: 'https://github.com/example/widget/issues/17',
+        },
+      })) as unknown as typeof context.clients.rest.issues.get;
+      return context;
+    }
+    it('refuses a ready PR, dry run included, before any repository, PR or GraphQL call', async () => {
+      for (const ownerOk of [undefined, ['Paul said yes']])
+        for (const dryRun of [false, true]) {
+          const context = moneyPathContext(ownerOk);
+          const touched: string[] = [];
+          const trap = (name: string) => () => {
+            touched.push(name);
+            throw new Error(`${name} must not be called`);
+          };
+          (context.clients.rest.repos as Record<string, unknown>).get = trap('repos.get');
+          for (const name of ['create', 'get', 'list'])
+            (context.clients.rest.pulls as Record<string, unknown>)[name] = trap(`pulls.${name}`);
+          (context.clients as unknown as Record<string, unknown>).graphql = trap('graphql');
+          await assert.rejects(publishPr(context, { issueNumber: 17, draft: false, dryRun }), (error: Error) => {
+            assert.equal((JSON.parse(error.message) as { failures: { code: string }[] }).failures[0]?.code, 'ownerOk');
+            return true;
+          });
+          assert.deepEqual(touched, []);
+        }
+    });
+    it('still opens a draft PR, and goes ready once ownerOk holds an https link', async () => {
+      const draft = await publishPr(moneyPathContext(), {
+        issueNumber: 17,
+        title: 'Improve widget',
+        body: 'Plain explanation',
+      });
+      assert.equal((draft as { prNumber: number }).prNumber, 23);
+      const ready = await publishPr(moneyPathContext([link]), {
+        issueNumber: 17,
+        title: 'Improve widget',
+        body: 'Plain explanation',
+        draft: false,
+      });
+      assert.equal((ready as { prNumber: number }).prNumber, 23);
+    });
   });
   it('creates a PR from its remote issue branch with a plain body and no local evidence', async () => {
     const { context } = fixture();
