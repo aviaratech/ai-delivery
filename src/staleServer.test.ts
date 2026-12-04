@@ -115,3 +115,13 @@ test('the built plugin reports a stale install end to end', async () => {
     await client.close();
   }
 }, 30_000);
+
+test('an unreadable state.json never refuses a call that would succeed', async () => {
+  vi.spyOn(dispatch, 'executeTool').mockResolvedValue({ ok: true });
+  const reply = await call(layout('{').entry, 'issue_info', { issueNumber: 1 });
+  assert.notEqual(reply.isError, true);
+  assert.deepEqual(
+    reply.content.map(({ text }) => JSON.parse(text) as unknown),
+    [{ ok: true }],
+  );
+});
