@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { executeTool, type ExecutionContext } from '../dispatch.js';
 import { setLogsSuppressed } from '../logger.js';
-import { PACKAGE_VERSION } from '../version.js';
+import { PACKAGE_VERSION, installedPluginVersion } from '../version.js';
 import { acceptedKeysError } from '../issueContract.js';
 import {
   JOURNAL_SCHEMA_METADATA,
@@ -21,7 +21,22 @@ export { AI_DELIVERY_MCP_CONTRACT_VERSION, AI_DELIVERY_MCP_TOOLS } from './tools
 const SERVER_INSTRUCTIONS =
   'Use issue_info with an explicit repo; follow repository policy for checks and authorization, and respect requested providers and read-only intent.';
 
+/** Set when this server runs from a managed install whose current version has since changed. */
+function staleServerNotice(runtimeEntryPath: string | undefined): string | undefined {
+  const installed = runtimeEntryPath === undefined ? undefined : installedPluginVersion(runtimeEntryPath);
+  return installed === undefined || installed === PACKAGE_VERSION
+    ? undefined
+    : `This session's ai-delivery MCP server is ${PACKAGE_VERSION} but ${installed} is installed, so its rules may differ. Start a new session to load ${installed}; /clear and /reload-plugins keep this server.`;
+}
+
 export function createAiDeliveryMcpServer(context: ExecutionContext, activeCalls?: Set<Promise<unknown>>): McpServer {
+  const withNotice = (text: string) => {
+    const notice = staleServerNotice(context.runtimeEntryPath);
+    return [
+      { type: 'text' as const, text },
+      ...(notice === undefined ? [] : [{ type: 'text' as const, text: notice }]),
+    ];
+  };
   const server = new McpServer(
     { name: 'ai-delivery', version: PACKAGE_VERSION },
     { instructions: SERVER_INSTRUCTIONS },
@@ -61,12 +76,9 @@ export function createAiDeliveryMcpServer(context: ExecutionContext, activeCalls
                 .filter((m) => [NEXT_DATE_REFUSAL, PLAIN_COMMENT_REFUSAL].includes(m))
             : [];
           return {
-            content: [
-              {
-                type: 'text' as const,
-                text: `Invalid arguments for ${tool.name}.${missing.length ? ` Missing required fields: ${missing.join(', ')}. Provide every missing field.` : stated.length ? ` ${stated.join(' ')}` : journal ? ` ${tool.description}` : ''}`,
-              },
-            ],
+            content: withNotice(
+              `Invalid arguments for ${tool.name}.${missing.length ? ` Missing required fields: ${missing.join(', ')}. Provide every missing field.` : stated.length ? ` ${stated.join(' ')}` : journal ? ` ${tool.description}` : ''}`,
+            ),
             isError: true,
           };
         }
@@ -86,26 +98,19 @@ export function createAiDeliveryMcpServer(context: ExecutionContext, activeCalls
             activeCalls?.delete(pending);
           }
           return {
-            content: [
-              { type: 'text' as const, text: JSON.stringify(projectToolOutput(tool.name, value, verbose === true)) },
-            ],
+            content: withNotice(JSON.stringify(projectToolOutput(tool.name, value, verbose === true))),
           };
         } catch (error) {
           const incomplete = getIncompleteIssueUpdate(error);
           if (incomplete !== undefined)
             return {
-              content: [
-                {
-                  type: 'text' as const,
-                  text: JSON.stringify(
-                    projectToolOutput(tool.name, incomplete, 'verbose' in args && args.verbose === true),
-                  ),
-                },
-              ],
+              content: withNotice(
+                JSON.stringify(projectToolOutput(tool.name, incomplete, 'verbose' in args && args.verbose === true)),
+              ),
               isError: true,
             };
           const message = error instanceof Error ? error.message : String(error);
-          return { content: [{ type: 'text' as const, text: message }], isError: true };
+          return { content: withNotice(message), isError: true };
         }
       },
     );
