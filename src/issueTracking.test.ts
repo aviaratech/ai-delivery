@@ -526,6 +526,7 @@ test('a study closes as completed only with a verdict, a Result and a READOUT ar
     { input: { ...close, closeout: { ...closeout, verdict: 'a\nb\nc\nd' } }, refusal: /1–3 lines/u },
     { input: { ...close, closeReason: 'not_planned' } },
     { title: 'Book cell can hold tied', input: close },
+    { title: 'Design: #18 widget shape', input: close },
   ];
   for (const example of cases) {
     const f = updateFixture();
@@ -1342,16 +1343,4 @@ test('search applies the same case-insensitive label filter to authoritative res
   const result = await issue.listIssues(context, { query: 'widget', labels: ['AREA:Widget'] });
   assert.equal(result.issues.length, 1);
   assert.equal(result.nextPage, null);
-});
-
-test('a Design: issue closes as completed without closeout or a READOUT', async () => {
-  const f = updateFixture();
-  try {
-    f.live.title = 'Design: #18 widget shape';
-    const result = await issue.updateIssue(f.context, { issueNumber: 17, state: 'closed', closeReason: 'completed' });
-    assert.equal(result.state, 'closed');
-    assert.equal(f.comments[0]!.body, 'Requested closure reason: completed.');
-  } finally {
-    f.cleanup();
-  }
 });

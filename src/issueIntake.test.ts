@@ -2574,18 +2574,3 @@ test('blockedBy [4741] refuses blockers "None" and writes nothing', async () => 
   );
   assert.deepEqual(f.writes, []);
 });
-
-test('a Design: create without builder succeeds as Ready', async () => {
-  const f = fixture();
-  const design = {
-    ...legacyReady(),
-    title: 'Design: #17 widget id shape',
-    priorWork: ['none found: searched Design'],
-    acceptanceCriteria: [{ behavior: 'Build ticket #17 filed Ready', verifiedBy: 'The build ticket is Ready.' }],
-    priority: 'High',
-  };
-  const result = await createIssue(f.context, design);
-  assert.ok(result.created.number);
-  assert.match(f.live.body, /\*\*State:\*\* Ready/u);
-  assert.ok(!result.warnings.some((w) => w.code === 'builder.unset' || w.code === 'design.build-ticket'));
-});
