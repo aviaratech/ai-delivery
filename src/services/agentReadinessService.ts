@@ -55,8 +55,12 @@ export function evaluateAgentReadiness(input: {
     add('priority', 'priority', 'Set native Priority with issue_update before autonomous development.');
   if (input.issueType === undefined)
     add('issue-type', 'issueType', 'Set native Issue Type with issue_update before autonomous development.');
-  if ((input.blockedBy?.length ?? 0) > 0)
-    add('blocked', 'blockedBy', 'Resolve open native blockers before autonomous development.');
+  if (input.blockedBy && input.blockedBy.length > 0)
+    add(
+      'blocked',
+      'blockedBy',
+      `Resolve open native blockers ${input.blockedBy.map((n) => '#' + String(n)).join(', ')} before autonomous development.`,
+    );
   if (input.trackingParent)
     add('tracking-parent', 'parent', 'Dispatch an executable sub-issue instead of the tracking parent.');
   return { failures, warnings, ready: failures.length === 0 };

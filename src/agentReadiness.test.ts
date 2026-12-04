@@ -119,3 +119,16 @@ test('an already-Ready issue with a local path, no Prior work and a long contrac
   const codes = result.warnings.map((w) => w.code);
   for (const code of ['priorWork', 'local-path', 'contract-words']) assert.ok(codes.includes(code), code);
 });
+
+test('a start-order fence warns fences.start-order and does not block readiness', () => {
+  const issue = { ...fixture(), fences: ['Start after ai#6481 merges (same files)'] };
+  const result = evaluate({ body: renderIssueBody(issue) });
+  assert.equal(result.ready, true);
+  assert.equal(result.warnings.filter((w) => w.code === 'fences.start-order').length, 1);
+});
+test('the blocked failure names each open native blocker', () => {
+  const message = (blockedBy: number[]) => evaluate({ blockedBy }).failures.find((f) => f.code === 'blocked')?.message;
+  assert.equal(message([17]), 'Resolve open native blockers #17 before autonomous development.');
+  assert.match(message([17, 18]) ?? '', /#17, #18/u);
+  assert.equal(message([]), undefined);
+});
