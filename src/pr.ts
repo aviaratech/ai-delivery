@@ -5,7 +5,7 @@ import * as githubClients from './github/client.js';
 import type { GitHubClients } from './github/client.js';
 import { issueBranch, linkedIssueBranches, startIssueBranch, type DeliveryContext } from './issue.js';
 import { parseReviewArtifact, readRequiredReviewState, ReviewSubmissionError, submitReview } from './review.js';
-import { parseIssueBody } from './issueContract.js';
+import { IssueValidationError, ownerOkOwed, parseIssueBody } from './issueContract.js';
 
 const Sha = /^[a-f0-9]{40}$/u;
 const Branch = /^(?!.*(?:\.\.|@\{|\/\/))[A-Za-z0-9._/-]+$/u;
@@ -1343,6 +1343,10 @@ export async function publishPr(
     : (await context.clients.rest.issues.get({ ...context.repo, issue_number: input.issueNumber })).data;
   if ('pull_request' in issue || issue.number !== input.issueNumber || issue.state !== 'open')
     throw new DeliveryError('PR creation requires the requested open GitHub issue.');
+  if (input.draft === false) {
+    const owed = ownerOkOwed(parseIssueBody(issue.body ?? '', { title: issue.title }).issue);
+    if (owed) throw new IssueValidationError([owed]);
+  }
   const repository = (await context.clients.rest.repos.get({ ...context.repo })).data;
   if (
     repository.full_name?.toLowerCase() !== context.config.repository.toLowerCase() ||

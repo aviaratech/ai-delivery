@@ -9,7 +9,7 @@ A builder who reads only the issue must finish without asking.
 
 1. **Design first.** Each rule becomes an acceptance criterion with `behavior`, `verifiedBy` and examples (input → expected), one a failure. An open question means a draft, not Ready.
 2. **Extend, don't fork.** Name in `extends` the decision or owner it extends; fold any second path into that owner first. List each prior-work search in `priorWork` with its finding, or "none found".
-3. **Decide.** Record each choice a builder would ask about: shape, names, failure behavior, invariants. If the repo's review policy gates a touched path, set `moneyPath: true` and link the owner's OK of its live-effect line in `ownerOk`.
+3. **Decide.** Record each choice a builder would ask about: shape, names, failure behavior, invariants. If the repo's review policy gates a touched path, set `moneyPath: true` and link the owner's OK of its live-effect line in `ownerOk` when given; the PR can't go ready without it.
 4. **Surface.** List every path with its change and exact signatures copied from merged code. Closed: the builder asks before touching more.
 5. **Fences.** Name the tempting neighbors and each shared file's owner.
 6. **Proof.** List commands in run order, focused first.

@@ -97,7 +97,9 @@ export const IssueFields = z.strictObject({
   moneyPath: z
     .boolean()
     .optional()
-    .describe("True when the change touches a path the repository's review policy gates; ownerOk is then required."),
+    .describe(
+      "True when the change touches a path the repository's review policy gates; ownerOk is then required before its PR is marked ready.",
+    ),
   ownerOk: Strings.optional().describe("Link to the owner's comment approving this ticket's live-effect line."),
   surface: z
     .array(SurfaceEntry)
@@ -174,6 +176,17 @@ const hint = (code: string, field: string, fixHint: string): IssueDiagnostic => 
   fixHint,
   message: fixHint,
 });
+
+/** A moneyPath issue owes its Owner OK until ownerOk holds an https link; its PR can't go ready before then (#361). */
+export function ownerOkOwed(issue: DraftIssueData): IssueDiagnostic | undefined {
+  if (issue.moneyPath === true && !(issue.ownerOk ?? []).some((item) => item.startsWith('https://')))
+    return hint(
+      'ownerOk',
+      'ownerOk',
+      "Link the owner's comment that OKs this ticket's live-effect line in ownerOk before its PR is marked ready.",
+    );
+  return undefined;
+}
 
 /** Every string inside value, each with its dotted field path (e.g. `context.evidence.0`). */
 function stringEntries(value: unknown, path = ''): [string, string][] {
@@ -262,12 +275,6 @@ function readyRules(value: DraftIssueData, ctx: z.RefinementCtx): void {
         if (!value.bug[field].trim()) add(`bug.${field}`, ['bug', field], `Describe the bug's ${field}.`);
     }
   }
-  if (value.moneyPath === true && !(value.ownerOk ?? []).some((item) => item.startsWith('https://')))
-    add(
-      'ownerOk',
-      ['ownerOk'],
-      "Link the owner's comment that OKs this ticket's live-effect line, or set moneyPath to false.",
-    );
   if (value.epic || value.builder === undefined) return;
   if (!(value.decisions ?? []).some((item) => item.trim()))
     add('decisions', ['decisions'], `Record each choice the builder must not reopen. ${SKILL_HINT}`);
@@ -722,6 +729,8 @@ export function issueWarnings(issue: DraftIssueData): IssueDiagnostic[] {
   if (issue.builder === undefined && ![...issue.context.files, ...issue.context.components].some((item) => item.trim()))
     warn('context', 'context', 'Name relevant components or files.');
   warnings.push(...readyWriteRules(issue));
+  const owed = ownerOkOwed(issue);
+  if (owed) warnings.push(owed);
   if (proseWords(issue) > 300)
     warn('body.length', 'body', `Consider cutting the problem, outcome and criteria to 300 words. ${SKILL_HINT}`);
   if (issue.draft || issue.epic) return warnings;
