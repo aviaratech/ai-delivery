@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { updateIssue, createIssue, CreatedTrackingIssueError } from './issue.js';
 import { issue63Fixture as guardFixture } from './fixtures/issue63.js';
+import { renderIssueBody } from './issueContract.js';
 
 test('forward creation reads a known Blocked item when its list status projection is empty', async () => {
   const f = guardFixture();
@@ -294,4 +295,33 @@ test('blockedBy with blockers naming each issue succeeds and shows that text', a
   });
   assert.match(result.body ?? '', /\*\*Blockers:\*\* #19, #18/u);
   assert.deepEqual([...f.edges.get(17)!], [18, 19]);
+});
+
+const retitle = (f: ReturnType<typeof guardFixture>, title: string) =>
+  Object.assign(f.rows.get(18)!, { title, body: renderIssueBody({ ...f.ready, title }) });
+
+test('a Design: issue blocks an active issue with no override, comment or write beyond the edge', async () => {
+  const update = guardFixture();
+  retitle(update, 'Design: #17 widget guard');
+  await updateIssue(update.context, { issueNumber: 17, blockedBy: [18] });
+  assert.deepEqual([...update.edges.get(17)!], [18]);
+  assert.equal(update.comments.length, 0);
+  const reciprocal = guardFixture();
+  retitle(reciprocal, 'Design: #17 widget guard');
+  await updateIssue(reciprocal.context, { issueNumber: 18, blocks: [17] });
+  assert.deepEqual([...reciprocal.edges.get(17)!], [18]);
+  assert.equal(reciprocal.comments.length, 0);
+  const created = guardFixture();
+  await createIssue(created.context, {
+    ...created.createInput,
+    title: 'Design: #17 widget guard',
+    acceptanceCriteria: [{ behavior: 'Build ticket #17 filed Ready', verifiedBy: 'The build ticket is Ready.' }],
+    blocks: [17],
+  });
+  assert.deepEqual([...created.edges.get(17)!], [20]);
+  assert.equal(created.comments.length, 0);
+  const plain = guardFixture();
+  retitle(plain, 'Guard widget additions');
+  await assert.rejects(updateIssue(plain.context, { issueNumber: 17, blockedBy: [18] }), /overrideReason/u);
+  assert.deepEqual(plain.writes, []);
 });

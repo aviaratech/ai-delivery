@@ -76,6 +76,7 @@ import {
   addedLocalPaths,
   renderIssueBody,
   issueWarnings,
+  isDesignTitle,
   issueBodyDiff,
   issueTrackingFooter,
   validateIssue,
@@ -582,7 +583,11 @@ export async function createIssue(
     (input.blocks?.length ?? 0) > 0 || (input.blockedBy?.length ?? 0) > 0
       ? await prepareBlockerGuard(
           context,
-          (input.blocks ?? []).map((dependent) => ({ dependent, blockers: [], pendingBlocker: true })),
+          (input.blocks ?? []).map((dependent) => ({
+            dependent,
+            blockers: [],
+            pendingBlocker: !isDesignTitle(input.title),
+          })),
           input.overrideReason,
           input.blockedBy ?? [],
         )

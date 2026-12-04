@@ -526,6 +526,7 @@ test('a study closes as completed only with a verdict, a Result and a READOUT ar
     { input: { ...close, closeout: { ...closeout, verdict: 'a\nb\nc\nd' } }, refusal: /1–3 lines/u },
     { input: { ...close, closeReason: 'not_planned' } },
     { title: 'Book cell can hold tied', input: close },
+    { title: 'Design: #18 widget shape', input: close },
   ];
   for (const example of cases) {
     const f = updateFixture();
