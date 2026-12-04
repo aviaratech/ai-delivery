@@ -28,6 +28,7 @@ import {
 import { publishPr, submitFormalReview } from './pr.js';
 import { getAiDeliveryMcpTool, type AiDeliveryMcpToolName } from './mcp/tools.js';
 import { IssueValidationError } from './issueContract.js';
+import { staleServerNotice } from './version.js';
 
 export interface ExecutionContext {
   settings?: LoadedDeliverySettings;
@@ -306,7 +307,8 @@ export async function executeTool(
       return issueView(context, requiredNumber(input, 'issueNumber'), { verbose: execution.verbose === true });
     case 'issue_ready_check':
       return readyCheck(context, requiredNumber(input, 'issueNumber'));
-    case 'issue_pr_create':
+    case 'issue_pr_create': {
+      const staleNotice = staleServerNotice(execution.runtimeEntryPath);
       return publishPr(context, {
         ...(input.prNumber === undefined ? {} : { prNumber: requiredNumber(input, 'prNumber') }),
         issueNumber: requiredNumber(input, 'issueNumber'),
@@ -320,7 +322,9 @@ export async function executeTool(
         ...(input.base === undefined ? {} : { baseBranch: requireString(input, 'base') }),
         draft: input.draft !== false,
         dryRun: input.dryRun === true,
+        ...(staleNotice === undefined ? {} : { staleNotice }),
       });
+    }
     case 'milestone_create':
       return createMilestone(context, {
         title: requireString(input, 'title'),

@@ -33,3 +33,11 @@ export function installedPluginVersion(runtimeEntryPath: string): string | undef
     return undefined;
   }
 }
+
+/** Set when this server runs from a managed install whose current version has since changed. */
+export function staleServerNotice(runtimeEntryPath: string | undefined): string | undefined {
+  const installed = runtimeEntryPath === undefined ? undefined : installedPluginVersion(runtimeEntryPath);
+  return installed === undefined || installed === PACKAGE_VERSION
+    ? undefined
+    : `This session's ai-delivery MCP server is ${PACKAGE_VERSION} but ${installed} is installed, so its rules may differ. Start a new session to load ${installed}; /clear and /reload-plugins keep this server.`;
+}

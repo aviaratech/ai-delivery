@@ -667,6 +667,60 @@ describe('remote GitHub lifecycle', () => {
           assert.deepEqual(touched, []);
         }
     });
+    it('on a stale server refuses a ready PR before any repository, PR or GraphQL call', async () => {
+      const notice = 'This session is stale; start a new session.';
+      for (const dryRun of [false, true]) {
+        const context = moneyPathContext([link]);
+        const touched: string[] = [];
+        const trap = (name: string) => () => {
+          touched.push(name);
+          throw new Error(`${name} must not be called`);
+        };
+        (context.clients.rest.repos as Record<string, unknown>).get = trap('repos.get');
+        for (const name of ['create', 'get', 'list'])
+          (context.clients.rest.pulls as Record<string, unknown>)[name] = trap(`pulls.${name}`);
+        (context.clients as unknown as Record<string, unknown>).graphql = trap('graphql');
+        await assert.rejects(
+          publishPr(context, { issueNumber: 17, draft: false, dryRun, staleNotice: notice }),
+          (error: Error) => {
+            const failure = (JSON.parse(error.message) as { failures: { code: string; message: string }[] })
+              .failures[0];
+            assert.equal(failure?.code, 'stale-server');
+            assert.equal(failure?.message, notice);
+            return true;
+          },
+        );
+        assert.deepEqual(touched, []);
+      }
+    });
+    it('on a stale server still opens a draft, and a ready PR for a non-moneyPath issue', async () => {
+      const staleNotice = 'stale';
+      const draft = await publishPr(moneyPathContext([link]), {
+        issueNumber: 17,
+        title: 'Improve widget',
+        body: 'Plain explanation',
+        staleNotice,
+      });
+      assert.equal((draft as { prNumber: number }).prNumber, 23);
+      const { context } = fixture();
+      const ready = await publishPr(context, {
+        issueNumber: 17,
+        title: 'Improve widget',
+        body: 'Plain explanation',
+        draft: false,
+        staleNotice,
+      });
+      assert.equal((ready as { prNumber: number }).prNumber, 23);
+    });
+    it('on a current server goes ready for a moneyPath issue with its Owner OK linked', async () => {
+      const ready = await publishPr(moneyPathContext([link]), {
+        issueNumber: 17,
+        title: 'Improve widget',
+        body: 'Plain explanation',
+        draft: false,
+      });
+      assert.equal((ready as { prNumber: number }).prNumber, 23);
+    });
     it('still opens a draft PR, and goes ready once ownerOk holds an https link', async () => {
       const draft = await publishPr(moneyPathContext(), {
         issueNumber: 17,

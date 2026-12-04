@@ -8,7 +8,10 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { afterEach, beforeEach, test, vi } from 'vitest';
 import * as dispatch from './dispatch.js';
+import * as issues from './issue.js';
 import { createAiDeliveryMcpServer } from './mcp/index.js';
+import { IssueFields, renderIssueBody } from './issueContract.js';
+import { builderReady } from './fixtures/builderReady.js';
 import { PACKAGE_VERSION } from './version.js';
 
 const OWNER = '@aviaratech/ai-delivery.plugin@1';
@@ -35,10 +38,12 @@ async function call(
   runtimeEntryPath: string | undefined,
   name: string,
   args: Record<string, unknown>,
+  extra: Record<string, unknown> = {},
 ): Promise<{ isError?: boolean; content: { type: string; text: string }[] }> {
   const server = createAiDeliveryMcpServer({
     repoRoot: '/unrelated',
     repo: 'example/widget',
+    ...extra,
     ...(runtimeEntryPath === undefined ? {} : { runtimeEntryPath }),
   });
   const client = new Client({ name: 'stale-server', version: '1' });
@@ -124,4 +129,47 @@ test('an unreadable state.json never refuses a call that would succeed', async (
     reply.content.map(({ text }) => JSON.parse(text) as unknown),
     [{ ok: true }],
   );
+});
+
+test('a stale managed server refuses a ready PR on a moneyPath issue and tells the caller why', async () => {
+  const issue = IssueFields.parse({ ...builderReady(), moneyPath: true, ownerOk: ['https://example.com/ok'] });
+  const touched: string[] = [];
+  const trap = (name: string) => () => {
+    touched.push(name);
+    throw new Error(`${name} must not be called`);
+  };
+  const context = {
+    repo: { owner: 'example', repo: 'widget' },
+    config: { repository: 'example/widget' },
+    clients: {
+      rest: {
+        issues: {
+          get: async () => ({
+            data: { number: 17, state: 'open', node_id: 'ISSUE', title: issue.title, body: renderIssueBody(issue) },
+          }),
+        },
+        repos: { get: trap('repos.get') },
+        pulls: { create: trap('pulls.create'), get: trap('pulls.get'), list: trap('pulls.list') },
+      },
+      graphql: trap('graphql'),
+    },
+  };
+  vi.spyOn(issues, 'loadDeliveryContext').mockResolvedValue(context as unknown as issues.DeliveryContext);
+  const settings = { roles: { author: { identity: 'author' } } };
+  const args = { issueNumber: 17, draft: false };
+  const run = (entry: string | undefined, input: Record<string, unknown>) =>
+    call(entry, 'issue_pr_create', input, { settings });
+
+  const refused = await run(layout(state()).entry, args);
+  assert.equal(refused.isError, true);
+  assert.equal(refused.content[0]?.text.includes('stale-server'), true);
+  assert.equal(refused.content[0]?.text.includes(`${PACKAGE_VERSION} but 9.9.9 is installed`), true);
+  assert.equal(refused.content.at(-1)?.text, NOTICE);
+  assert.deepEqual(touched, []);
+
+  // A draft call gets past the stale check (it reaches the traps) and a current server does too.
+  const draft = await run(layout(state()).entry, { issueNumber: 17 });
+  assert.equal(draft.content[0]?.text.includes('stale-server'), false);
+  const current = await run(layout(state({}, PACKAGE_VERSION)).entry, args);
+  assert.equal(current.content[0]?.text.includes('stale-server'), false);
 });
