@@ -1343,3 +1343,15 @@ test('search applies the same case-insensitive label filter to authoritative res
   assert.equal(result.issues.length, 1);
   assert.equal(result.nextPage, null);
 });
+
+test('a Design: issue closes as completed without closeout or a READOUT', async () => {
+  const f = updateFixture();
+  try {
+    f.live.title = 'Design: #18 widget shape';
+    const result = await issue.updateIssue(f.context, { issueNumber: 17, state: 'closed', closeReason: 'completed' });
+    assert.equal(result.state, 'closed');
+    assert.equal(f.comments[0]!.body, 'Requested closure reason: completed.');
+  } finally {
+    f.cleanup();
+  }
+});

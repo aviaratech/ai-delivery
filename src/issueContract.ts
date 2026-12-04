@@ -220,6 +220,13 @@ export type IssueFieldsInput = z.input<typeof IssueFields>;
 
 const SKILL_HINT = 'See ai-delivery:ticket-design.';
 
+const DESIGN_TITLE = /^design:\s*\S/iu;
+
+/** A "Design: <build ticket>" issue writes no code; Paul, Dec 4 (operating-model#36). */
+export function isDesignTitle(title: string): boolean {
+  return DESIGN_TITLE.test(title);
+}
+
 function readyRules(value: DraftIssueData, ctx: z.RefinementCtx): void {
   const add = (code: string, field: (string | number)[], fixHint: string): void =>
     ctx.addIssue({ code: 'custom', path: field, message: fixHint, params: { issueCode: code } });
@@ -275,7 +282,7 @@ function readyRules(value: DraftIssueData, ctx: z.RefinementCtx): void {
         if (!value.bug[field].trim()) add(`bug.${field}`, ['bug', field], `Describe the bug's ${field}.`);
     }
   }
-  if (value.epic || value.builder === undefined) return;
+  if (value.epic || value.builder === undefined || isDesignTitle(value.title)) return;
   if (!(value.decisions ?? []).some((item) => item.trim()))
     add('decisions', ['decisions'], `Record each choice the builder must not reopen. ${SKILL_HINT}`);
   const entries = value.surface ?? [];
@@ -477,7 +484,8 @@ export function requireIssue(value: unknown, options: { requireBuilder?: true } 
   const structural = IssueFields.safeParse(value);
   const result = validateIssue(value, !structural.success || !structural.data.draft);
   const gated = options.requireBuilder === true && structural.success && !structural.data.draft;
-  const unbuilt = gated && !structural.data.epic && structural.data.builder === undefined;
+  const unbuilt =
+    gated && !structural.data.epic && structural.data.builder === undefined && !isDesignTitle(structural.data.title);
   const writeFailures = gated ? readyWriteRules(structural.data) : [];
   if (!result.issue || unbuilt || writeFailures.length)
     throw new IssueValidationError([
@@ -734,6 +742,15 @@ export function issueWarnings(issue: DraftIssueData): IssueDiagnostic[] {
   if (proseWords(issue) > 300)
     warn('body.length', 'body', `Consider cutting the problem, outcome and criteria to 300 words. ${SKILL_HINT}`);
   if (issue.draft || issue.epic) return warnings;
+  if (isDesignTitle(issue.title)) {
+    if (!issue.acceptanceCriteria.some((ac) => /#\d+\b/u.test(ac.behavior)))
+      warn(
+        'design.build-ticket',
+        'acceptanceCriteria',
+        "Name the build ticket in an acceptance criterion, e.g. 'Build ticket #<n> filed Ready'.",
+      );
+    return warnings;
+  }
   if (issue.builder === undefined) {
     warn(
       'builder.unset',

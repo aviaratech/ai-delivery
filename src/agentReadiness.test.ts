@@ -119,3 +119,14 @@ test('an already-Ready issue with a local path, no Prior work and a long contrac
   const codes = result.warnings.map((w) => w.code);
   for (const code of ['priorWork', 'local-path', 'contract-words']) assert.ok(codes.includes(code), code);
 });
+
+test('a Design: issue without builder is ready with no builder.unset warning', () => {
+  const design = {
+    ...fixture(),
+    title: 'Design: #17 widget id shape',
+    acceptanceCriteria: [{ behavior: 'Build ticket #17 filed Ready', verifiedBy: 'The build ticket is Ready.' }],
+  };
+  const result = evaluate({ title: design.title, body: renderIssueBody(design) });
+  assert.equal(result.ready, true);
+  assert.ok(!result.warnings.some((w) => w.code === 'builder.unset' || w.code === 'design.build-ticket'));
+});

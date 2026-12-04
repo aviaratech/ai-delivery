@@ -9,6 +9,7 @@ import {
 } from '../github/projectDelivery.js';
 import { getNativeBlockerRelationships } from '../github/relationships.js';
 import { readIssueHistory } from '../github/issueHistory.js';
+import { isDesignTitle } from '../issueContract.js';
 
 export const OverrideReason = z.string().trim().min(1).max(2000);
 export interface BlockerIntent {
@@ -18,7 +19,7 @@ export interface BlockerIntent {
 }
 type Edge = { issueNumber: number; issueNodeId: string; blocker: number; blockerNodeId: string };
 
-async function endpoint(context: DeliveryContext, number: number): Promise<string> {
+async function endpoint(context: DeliveryContext, number: number): Promise<{ nodeId: string; design: boolean }> {
   if (!Number.isSafeInteger(number) || number <= 0)
     throw new DeliveryError('Dependency endpoint must be a positive issue number.');
   const issue = (await context.clients.rest.issues.get({ ...context.repo, issue_number: number })).data;
@@ -32,7 +33,7 @@ async function endpoint(context: DeliveryContext, number: number): Promise<strin
     url.pathname.toLowerCase() !== `/${context.repo.owner}/${context.repo.repo}/issues/${number}`.toLowerCase()
   )
     throw new DeliveryError('Dependency endpoint is not the requested repository issue.');
-  return issue.node_id;
+  return { nodeId: issue.node_id, design: isDesignTitle(issue.title) };
 }
 
 /** Read-only preflight plus a reconciled callback for every actual native addition. */
@@ -165,7 +166,7 @@ export async function prepareBlockerGuard(
     return { id: matches[0]?.id, body };
   };
   for (const intent of intents) {
-    const id = await endpoint(context, intent.dependent);
+    const { nodeId: id } = await endpoint(context, intent.dependent);
     const existing = await getNativeBlockerRelationships({
       graphql: context.clients.graphql,
       repo: context.repo,
@@ -174,8 +175,9 @@ export async function prepareBlockerGuard(
     const candidates: Edge[] = [];
     for (const blocker of new Set(intent.blockers)) {
       if (blocker === intent.dependent) throw new DeliveryError('An issue cannot block itself.');
-      const blockerNodeId = await endpoint(context, blocker);
-      if (!existing.blockers.some((value) => value.number === blocker))
+      const { nodeId: blockerNodeId, design } = await endpoint(context, blocker);
+      // A Design ticket writes no code, so it may block an active issue without an override (Paul, Dec 4).
+      if (!design && !existing.blockers.some((value) => value.number === blocker))
         candidates.push({ issueNumber: intent.dependent, issueNodeId: id, blocker, blockerNodeId });
     }
     if (!intent.pendingBlocker && !candidates.length) continue;
@@ -196,10 +198,11 @@ export async function prepareBlockerGuard(
     }
   }
   return async (edge: Edge): Promise<void | boolean> => {
-    const dependentId = await endpoint(context, edge.issueNumber),
-      blockerId = await endpoint(context, edge.blocker);
+    const { nodeId: dependentId } = await endpoint(context, edge.issueNumber);
+    const { nodeId: blockerId, design } = await endpoint(context, edge.blocker);
     if (dependentId !== edge.issueNodeId || blockerId !== edge.blockerNodeId || dependentId === blockerId)
       throw new DeliveryError('Dependency endpoint identity changed.');
+    if (design) return;
     if ((await currentStatus(edge.issueNumber, dependentId)) === 'In Progress' && !required.has(edge.issueNumber))
       required.set(edge.issueNumber, new Date().toISOString());
     if (!required.has(edge.issueNumber)) return;

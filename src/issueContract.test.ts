@@ -698,3 +698,27 @@ test('addedLocalPaths names only paths no current string already holds, legacy b
     [['local-path', 'proof.0']],
   );
 });
+
+test('a Design: issue files Ready without builder fields, warns without a build ticket number, and needs the colon', () => {
+  const design = (title: string, behavior: string) => ({
+    ...validIssue(),
+    title,
+    priorWork: ['none found: searched Design'],
+    acceptanceCriteria: [{ behavior, verifiedBy: 'The build ticket is filed Ready.' }],
+  });
+  const codes = (issue: Parameters<typeof issueWarnings>[0]) => issueWarnings(issue).map((w) => w.code);
+  const named = design('Design: #17 widget id shape', 'Build ticket #17 filed Ready');
+  assert.ok(requireIssue(named, { requireBuilder: true }));
+  assert.ok(!codes(named).includes('builder.unset') && !codes(named).includes('design.build-ticket'));
+  const unnamed = design('Design: #17 widget id shape', 'Shape agreed on this issue');
+  assert.ok(requireIssue(unnamed, { requireBuilder: true }));
+  assert.ok(codes(unnamed).includes('design.build-ticket'));
+  assert.throws(
+    () =>
+      requireIssue(design('Design builder-ready tickets: contract checks', 'Build ticket #17 filed Ready'), {
+        requireBuilder: true,
+      }),
+    (error: unknown) =>
+      error instanceof IssueValidationError && error.failures.some((f) => f.code === 'builder.missing'),
+  );
+});
