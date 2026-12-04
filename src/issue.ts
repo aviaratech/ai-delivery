@@ -1626,12 +1626,7 @@ async function prepareIssueUpdate(context: DeliveryContext, input: UpdateIssueIn
   input = {
     ...input,
     ...(projectOnly || bodyFree ? {} : { body: prepared.body }),
-    ...(prepared.statusOnly
-      ? {}
-      : {
-          title: prepared.issue.title,
-          ...(prepared.issue.draft ? { park: true as const } : {}),
-        }),
+    ...(prepared.statusOnly ? {} : { title: prepared.issue.title }),
     preserveHistory: prepared.preserveHistory,
   };
   const acceptedLabels = input.labels === undefined ? undefined : await labels(context, input.labels);

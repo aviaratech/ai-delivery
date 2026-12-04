@@ -536,12 +536,20 @@ test('mixed failures retain later results and a rerun reports unchanged native o
   assert.equal(f.writes.length, writes);
 });
 
+test.each(['Waiting', 'Active'])('a Draft content update keeps %s Project Status', async (status) => {
+  const f = batchFixture();
+  f.statuses.set(1, status);
+  const result = await runBatch({ items: [{ issueNumber: 1, title: 'Groomed draft' }] });
+  assert.equal(result.summary.applied, 1);
+  assert.equal(f.statuses.get(1), status);
+});
+
 test('lost acknowledgement exposes partial state and a rerun completes remaining Project work', async () => {
   const f = batchFixture();
   f.controls.failAfterWrite = 1;
   const input = {
     items: [
-      { issueNumber: 1, title: 'Acknowledgement lost', preserveHistory: true },
+      { issueNumber: 1, title: 'Acknowledgement lost', preserveHistory: true, park: true as const },
       { issueNumber: 2, title: 'Later item proceeds' },
     ],
   };
@@ -625,6 +633,7 @@ test('archived date and parent updates resume only Project work without replayin
       {
         issueNumber: 1,
         title: 'Dated item',
+        park: true as const,
         startDate: '2028-02-29',
         targetDate: null,
         parentIssueNumber: 5,
