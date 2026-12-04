@@ -1331,6 +1331,8 @@ export async function publishPr(
     headBranch?: string;
     baseBranch?: string;
     dryRun?: boolean;
+    /** Set when the running MCP server is older than the installed plugin; refuses a ready PR on a moneyPath issue. */
+    staleNotice?: string;
   },
 ) {
   const nonClosing = nonClosingMode(input.nonClosing);
@@ -1344,8 +1346,13 @@ export async function publishPr(
   if ('pull_request' in issue || issue.number !== input.issueNumber || issue.state !== 'open')
     throw new DeliveryError('PR creation requires the requested open GitHub issue.');
   if (input.draft === false) {
-    const owed = ownerOkOwed(parseIssueBody(issue.body ?? '', { title: issue.title }).issue);
+    const fields = parseIssueBody(issue.body ?? '', { title: issue.title }).issue;
+    const owed = ownerOkOwed(fields);
     if (owed) throw new IssueValidationError([owed]);
+    if (fields.moneyPath === true && input.staleNotice !== undefined)
+      throw new IssueValidationError([
+        { code: 'stale-server', field: 'server', message: input.staleNotice, fixHint: input.staleNotice },
+      ]);
   }
   const repository = (await context.clients.rest.repos.get({ ...context.repo })).data;
   if (
