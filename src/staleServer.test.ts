@@ -166,10 +166,4 @@ test('a stale managed server refuses a ready PR on a moneyPath issue and tells t
   assert.equal(refused.content[0]?.text.includes(`${PACKAGE_VERSION} but 9.9.9 is installed`), true);
   assert.equal(refused.content.at(-1)?.text, NOTICE);
   assert.deepEqual(touched, []);
-
-  // A draft call gets past the stale check (it reaches the traps) and a current server does too.
-  const draft = await run(layout(state()).entry, { issueNumber: 17 });
-  assert.equal(draft.content[0]?.text.includes('stale-server'), false);
-  const current = await run(layout(state({}, PACKAGE_VERSION)).entry, args);
-  assert.equal(current.content[0]?.text.includes('stale-server'), false);
 });

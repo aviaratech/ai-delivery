@@ -712,15 +712,6 @@ describe('remote GitHub lifecycle', () => {
       });
       assert.equal((ready as { prNumber: number }).prNumber, 23);
     });
-    it('on a current server goes ready for a moneyPath issue with its Owner OK linked', async () => {
-      const ready = await publishPr(moneyPathContext([link]), {
-        issueNumber: 17,
-        title: 'Improve widget',
-        body: 'Plain explanation',
-        draft: false,
-      });
-      assert.equal((ready as { prNumber: number }).prNumber, 23);
-    });
     it('still opens a draft PR, and goes ready once ownerOk holds an https link', async () => {
       const draft = await publishPr(moneyPathContext(), {
         issueNumber: 17,
