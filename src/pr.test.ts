@@ -661,7 +661,7 @@ describe('remote GitHub lifecycle', () => {
             (context.clients.rest.pulls as Record<string, unknown>)[name] = trap(`pulls.${name}`);
           (context.clients as Record<string, unknown>).graphql = trap('graphql');
           await assert.rejects(publishPr(context, { issueNumber: 17, draft: false, dryRun }), (error: Error) => {
-            assert.equal(JSON.parse(error.message).failures[0].code, 'ownerOk');
+            assert.equal((JSON.parse(error.message) as { failures: { code: string }[] }).failures[0]?.code, 'ownerOk');
             return true;
           });
           assert.deepEqual(touched, []);
