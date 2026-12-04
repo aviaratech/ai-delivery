@@ -222,6 +222,9 @@ const SKILL_HINT = 'See ai-delivery:ticket-design.';
 
 const DESIGN_TITLE = /^design:\s*\S/iu;
 
+const START_ORDER =
+  /\b(?:starts?\s+(?:only\s+)?(?:after|once|when|until|on or after)|(?:don['’]?t|do not|never)\s+start|no\s+(?:start|build)\s+(?:until|before))\b/iu;
+
 /** A "Design: <build ticket>" issue writes no code; Paul, Dec 4 (operating-model#36). */
 export function isDesignTitle(title: string): boolean {
   return DESIGN_TITLE.test(title);
@@ -736,6 +739,12 @@ export function issueWarnings(issue: DraftIssueData): IssueDiagnostic[] {
     warn('bug.regression', 'acceptanceCriteria', 'Add a regression test criterion for the bug.');
   if (issue.builder === undefined && ![...issue.context.files, ...issue.context.components].some((item) => item.trim()))
     warn('context', 'context', 'Name relevant components or files.');
+  if ((issue.fences ?? []).some((fence) => START_ORDER.test(fence)))
+    warn(
+      'fences.start-order',
+      'fences',
+      "A fence sets when work may start. Put each issue it waits on in blockedBy, or a date or event in defer; fences keep paths and 'Lands after' merge order.",
+    );
   warnings.push(...readyWriteRules(issue));
   const owed = ownerOkOwed(issue);
   if (owed) warnings.push(owed);

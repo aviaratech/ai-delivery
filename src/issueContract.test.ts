@@ -722,3 +722,39 @@ test('a Design: issue files Ready without builder fields, warns without a build 
       error instanceof IssueValidationError && error.failures.some((f) => f.code === 'builder.missing'),
   );
 });
+
+test('a fence that sets start order warns fences.start-order once, on drafts too, and never refuses', () => {
+  const count = (issue: Parameters<typeof issueWarnings>[0]) =>
+    issueWarnings(issue).filter((w) => w.code === 'fences.start-order').length;
+  const ready = { ...validIssue(), fences: ['Start after ai#6481 merges (same files)'] };
+  assert.equal(count(ready), 1);
+  assert.doesNotThrow(() => requireIssue(ready));
+  assert.equal(
+    count({
+      ...validIssue(),
+      fences: [
+        "Lands after om#50's PR: edit its scan_transcript. Don't start until it merges.",
+        "Starts only after rn4's quiet proofs.",
+      ],
+    }),
+    1,
+  );
+  assert.equal(
+    count({
+      ...validIssue(),
+      draft: true,
+      fences: ["Money path: no build until Paul's Owner OK passes a fresh check."],
+    }),
+    1,
+  );
+});
+
+test('merge-order and path fences do not warn fences.start-order', () => {
+  const fences = [
+    'Lands after ai#6373 (PR 6406 edits minute-planner-part.test.ts).',
+    "ai#6371 edits the same two files and lands after this; don't change budgeting here",
+    'Restart the hub after deploy',
+  ];
+  assert.ok(!issueWarnings({ ...validIssue(), fences }).some((w) => w.code === 'fences.start-order'));
+  assert.ok(!issueWarnings(validIssue()).some((w) => w.code === 'fences.start-order'));
+});
