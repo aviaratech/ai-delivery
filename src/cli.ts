@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { closeSync, constants, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { createDeliveryGitHubClients } from './github/client.js';
 import { appCredentialSource, loadDeliverySettings } from './config/deliveryConfig.js';
 import { Command } from 'commander';
@@ -597,7 +598,9 @@ program
       reviewRoute: await preflightReviewRoute(context, undefined, undefined, 'development'),
     });
   });
-program.command('mcp:serve').action(async () => serveAiDeliveryMcp(execution()));
+program
+  .command('mcp:serve')
+  .action(async () => serveAiDeliveryMcp({ ...execution(), runtimeEntryPath: fileURLToPath(import.meta.url) }));
 
 program.parseAsync(process.argv).catch((error: unknown) => {
   const options = program.opts<{ json?: boolean; verbose?: boolean }>();
