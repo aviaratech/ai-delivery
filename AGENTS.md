@@ -42,7 +42,7 @@ asked for by name.
 - Test commands against recorded GitHub responses. Don't test internal
   plumbing or the wording of docs.
 - An error is one sentence: what failed and what to do.
-- `aviaratech/ai` pins a version, so ship ai-facing changes as a release.
+- `aviaratech/ai` pins no ai-delivery version; hosts run the installed plugin. An ai-facing change reaches agents only after a release and each host's upgrade and restart (README "Upgrade a host").
 
 ## Stop and ask Paul
 
