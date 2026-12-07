@@ -74,6 +74,7 @@ import {
   parseIssueBody,
   requireIssue,
   addedLocalPaths,
+  droppedArrayItems,
   renderIssueBody,
   issueWarnings,
   isDesignTitle,
@@ -353,6 +354,7 @@ function prepareIssueWrite(
     blockedBy?: number[];
     preserveHistory?: boolean;
     requireBuilder?: true;
+    overrideReason?: string;
   },
   current?: IssueInfo,
   forIntent = false,
@@ -447,6 +449,8 @@ function prepareIssueWrite(
     const added = addedLocalPaths(currentParsed.issue, issue);
     if (added.length) throw new IssueValidationError(added);
   }
+  const dropped = currentParsed === undefined ? [] : droppedArrayItems(currentParsed.issue, issue);
+  if (dropped.length && input.overrideReason === undefined) throw new IssueValidationError(dropped);
   const unchangedContract =
     currentParsed !== undefined && JSON.stringify(issue) === JSON.stringify(currentParsed.issue);
   const legacyFormatting = unchangedContract && parsed.legacyFormatting === true;
@@ -504,7 +508,7 @@ function prepareIssueWrite(
           issue.retainLegacyBody === false &&
           currentParsed?.issue.retainLegacyBody !== false)) &&
         !statusOnly),
-    warnings: issueWarnings(issue),
+    warnings: [...issueWarnings(issue), ...dropped],
     ...((currentLegacy || parsed.legacy) && prior !== undefined
       ? { conversion: { priorBody: prior, canonicalBody: body, diff: issueBodyDiff(prior, body) } }
       : {}),
@@ -2249,6 +2253,7 @@ interface BatchUpdateItemResult {
   readbackError?: string;
   diagnostics?: ReturnType<typeof getMachineRequestDiagnostics>;
   incomplete?: IncompleteIssueUpdateResult;
+  warnings?: IssueDiagnostic[];
 }
 
 /** Read-only inspection of the same authenticated closure journal used by updateIssue. */
@@ -2475,7 +2480,12 @@ function pendingUpdateValues(
 function localBatchFailureReason(error: unknown): string | undefined {
   if (typeof error !== 'object' || error === null || types.isProxy(error)) return undefined;
   const prototype: unknown = Object.getPrototypeOf(error);
-  if (prototype === IssueValidationError.prototype) return 'Requested issue fields do not satisfy the issue contract.';
+  if (prototype === IssueValidationError.prototype) {
+    const { failures } = error as IssueValidationError;
+    return failures.every((failure) => failure.code === 'array.dropped')
+      ? failures.map((failure) => failure.fixHint).join(' ')
+      : 'Requested issue fields do not satisfy the issue contract.';
+  }
   if (prototype !== DeliveryError.prototype) return undefined;
   const message: unknown = ownData(error, 'message');
   if (typeof message !== 'string') return undefined;
@@ -2580,6 +2590,8 @@ export async function batchUpdateIssues(context: DeliveryContext, input: BatchUp
       if (context.clients.rateLimitObservation?.() !== priorRateObservation)
         throw new DeliveryError('A native request exhausted its rate limit during batch preparation.');
       const changes = pendingUpdateValues(desired, before.values);
+      const dropped = plan.prepared.warnings.filter((warning) => warning.code === 'array.dropped');
+      const waived = dropped.length ? { warnings: dropped } : {};
       if (Object.keys(changes).length === 0 || input.dryRun === true) {
         results.push({
           issueNumber: item.issueNumber,
@@ -2587,6 +2599,7 @@ export async function batchUpdateIssues(context: DeliveryContext, input: BatchUp
           changes,
           readback: before.readback,
           relatedReadback: before.values,
+          ...waived,
         });
         continue;
       }
@@ -2609,6 +2622,7 @@ export async function batchUpdateIssues(context: DeliveryContext, input: BatchUp
         changes,
         readback: after.readback,
         relatedReadback: after.values,
+        ...waived,
       });
     } catch (error) {
       const observed = context.clients.rateLimitObservation?.();
