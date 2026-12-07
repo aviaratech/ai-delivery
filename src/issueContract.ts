@@ -327,6 +327,24 @@ export function addedLocalPaths(before: DraftIssueData, after: DraftIssueData): 
   });
 }
 
+/** Current decisions, surface and acceptanceCriteria items an update leaves out or changes (#393). */
+export function droppedArrayItems(before: DraftIssueData, after: DraftIssueData): IssueDiagnostic[] {
+  // An empty examples or signatures list is the same item as an absent one.
+  const identity = (item: unknown) =>
+    JSON.stringify(item, (key, value: unknown) =>
+      (key === 'examples' || key === 'signatures') && Array.isArray(value) && !value.length ? undefined : value,
+    );
+  return (['decisions', 'surface', 'acceptanceCriteria'] as const).flatMap((key) => {
+    const kept = new Set((after[key] ?? []).map(identity));
+    return (before[key] ?? []).flatMap((item, index) => {
+      if (kept.has(identity(item))) return [];
+      const text = typeof item === 'string' ? item : 'path' in item ? item.path : item.behavior;
+      const fixHint = `${key} would drop current item ${String(index + 1)} ("${text.slice(0, 60)}"); send the whole array with every current item, or pass overrideReason to remove or reword it.`;
+      return [hint('array.dropped', `${key}.${String(index)}`, fixHint)];
+    });
+  });
+}
+
 /** Rules the Ready write gate refuses (create and draft-to-Ready); every other path only warns. Paul, Nov 26 (ai#5835, ai#5838). */
 function readyWriteRules(issue: DraftIssueData): IssueDiagnostic[] {
   if (issue.draft) return [];
