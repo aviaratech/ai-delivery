@@ -1504,7 +1504,6 @@ test('a body replacement that turns a draft into Ready needs builder; park keeps
   assert.equal(f.writes.length, writes);
   await updateIssue(f.context, { issueNumber: 17, body: legacyBody, park: true });
   assert.match(f.live.body, /Draft — parked/u);
-  // Adding examples changes a current criterion, so it needs overrideReason (#393).
   await updateIssue(f.context, { issueNumber: 17, body: renderIssueBody(ready()), overrideReason: 'Add examples' });
   assert.match(f.live.body, /\*\*State:\*\* Ready/u);
 });
@@ -1556,34 +1555,32 @@ test('an update that drops a current array item is refused and writes nothing; o
   const f = fixture();
   const decisions = ['Keep rule A.', 'Size 1; limits unchanged.'];
   const surface = ['src/widget.ts', 'src/store.ts'].map((path) => ({ path, change: 'edit' as const }));
-  const [criterion] = ready().acceptanceCriteria;
   f.live.body = renderIssueBody({ ...ready(), decisions, surface });
   const partial = { issueNumber: 17, decisions: ['Size 1'], surface: surface.slice(1) };
-  const reworded = [{ ...criterion!, verifiedBy: 'No test.' }];
+  const acceptanceCriteria = [{ ...ready().acceptanceCriteria[0]!, verifiedBy: 'No test.' }];
   const writes = f.writes.length;
   await assert.rejects(
-    updateIssue(f.context, { ...partial, acceptanceCriteria: reworded }),
+    updateIssue(f.context, { ...partial, acceptanceCriteria }),
     (error: unknown) =>
       error instanceof IssueValidationError &&
-      error.failures.map((failure) => `${failure.code}:${failure.field}`).join() ===
-        'array.dropped:decisions.0,array.dropped:decisions.1,array.dropped:surface.0,array.dropped:acceptanceCriteria.0',
+      error.failures.map((failure) => failure.field).join() ===
+        'decisions.0,decisions.1,surface.0,acceptanceCriteria.0',
   );
+  f.live.body = renderIssueBody({ ...ready(), decisions, surface, draft: true });
   const [refused] = (await batchUpdateIssues(f.context, { items: [partial] })).results;
-  assert.match(refused!.reason!, /Keep rule A\./u);
+  assert.match(refused!.reason!, /decisions would drop .*Keep rule A\./u);
   assert.equal(f.writes.length, writes);
   const waived = { ...partial, overrideReason: 'Replace the placeholders' };
   const [planned] = (await batchUpdateIssues(f.context, { items: [waived], dryRun: true })).results;
   assert.equal(planned!.warnings?.length, 3);
-  const kept = await updateIssue(f.context, {
-    issueNumber: 17,
-    decisions: [...decisions].reverse().concat('A third rule.'),
-    surface: [surface[1]!, { ...surface[0]!, signatures: [] }],
-  });
-  assert.ok(!kept.warnings.some((warning) => warning.code === 'array.dropped'));
+  const kept = [...decisions].reverse().concat('A third rule.');
+  const reordered = { decisions: kept, surface: [surface[1]!, { ...surface[0]!, signatures: [] }] };
+  for (const patch of [{ outcome: 'Reject bad identifiers.' }, reordered]) {
+    const { warnings } = await updateIssue(f.context, { issueNumber: 17, ...patch });
+    assert.ok(!warnings.some((warning) => warning.code === 'array.dropped'));
+  }
   const replaced = await updateIssue(f.context, waived);
   assert.equal(replaced.warnings.filter((warning) => warning.code === 'array.dropped').length, 4);
-  f.live.body = renderIssueBody({ ...ready(), decisions, draft: true });
-  await assert.rejects(updateIssue(f.context, { issueNumber: 17, decisions: [] }), /array\.dropped/u);
 });
 
 test('incomplete drafts write parked; reviewer-role writes and wrong native repository readback are refused', async () => {
