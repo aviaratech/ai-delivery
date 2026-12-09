@@ -4,7 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, test, vi } from 'vitest';
 import { z } from 'zod';
 import { IssueValidationError } from './issueContract.js';
-import { executeTool } from './dispatch.js';
+import * as dispatch from './dispatch.js';
 import * as issues from './issue.js';
 import { DeliveryError, rateLimitMessage, setMachineRequestDiagnostics } from './errors.js';
 import { createAiDeliveryMcpServer } from './mcp/index.js';
@@ -71,22 +71,25 @@ afterEach(() => vi.restoreAllMocks());
 for (const [tool, input, message, code, path] of cases) {
   test(`${tool}: ${message}`, async () => {
     const load = vi.spyOn(issues, 'loadDeliveryContext');
-    await assert.rejects(executeTool(tool, input, { repoRoot: '/unrelated', repo: 'example/widget' }), (error) => {
-      if (error instanceof IssueValidationError) {
+    await assert.rejects(
+      dispatch.executeTool(tool, input, { repoRoot: '/unrelated', repo: 'example/widget' }),
+      (error) => {
+        if (error instanceof IssueValidationError) {
+          assert.deepEqual(
+            error.failures.map(({ message, code, field }) => ({ message, code, path: [field] })),
+            [{ message, code, path }],
+          );
+          return true;
+        }
+        assert.ok(error instanceof z.ZodError);
         assert.deepEqual(
-          error.failures.map(({ message, code, field }) => ({ message, code, path: [field] })),
+          error.issues.slice(0, 1).map(({ message, code, path }) => ({ message, code, path })),
           [{ message, code, path }],
         );
+        assert.deepEqual(error.issues.slice(1), []);
         return true;
-      }
-      assert.ok(error instanceof z.ZodError);
-      assert.deepEqual(
-        error.issues.slice(0, 1).map(({ message, code, path }) => ({ message, code, path })),
-        [{ message, code, path }],
-      );
-      assert.deepEqual(error.issues.slice(1), []);
-      return true;
-    });
+      },
+    );
     const server = createAiDeliveryMcpServer({ repoRoot: '/unrelated', repo: 'example/widget' });
     const client = new Client({ name: 'caller-errors', version: '1' });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -131,7 +134,7 @@ test('the MCP reply to a machine rate-limited call names the reset time', async 
     remaining: '0',
     resetAt: String(Math.floor(Date.now() / 1000) + 600),
   });
-  vi.spyOn(issues, 'loadDeliveryContext').mockRejectedValue(safe);
+  vi.spyOn(dispatch, 'executeTool').mockRejectedValue(safe);
   const server = createAiDeliveryMcpServer({ repoRoot: '/unrelated', repo: 'example/widget' });
   const client = new Client({ name: 'caller-errors', version: '1' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
