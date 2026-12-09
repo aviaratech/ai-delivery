@@ -270,6 +270,16 @@ test('a rate-limited readback names the reset time and leaks no upstream text', 
   );
   await safeFailure(author(), /^GitHub rate limit for this token is used up; it resets at .* \(in \d+ min\)/u);
 });
+test('a 401 on a later request drops the remembered identity', async () => {
+  identity();
+  const clients = await author();
+  await clients.authenticatedAuthor!();
+  vi.stubGlobal('fetch', async () => new Response('{}', { status: 401 }));
+  await assert.rejects(clients.rest.repos.get({ owner: 'example', repo: 'widget' }));
+  identity();
+  await clients.authenticatedAuthor!();
+  assert.equal(userReads, 2);
+});
 test('expired selected machine token never switches to another session', async () => {
   identity(401);
   await safeFailure(author(), /Machine GitHub session is invalid or expired/u);
