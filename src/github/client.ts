@@ -3,7 +3,7 @@ import { graphql } from '@octokit/graphql';
 import type { graphql as GraphQLType } from '@octokit/graphql';
 import { Octokit } from '@octokit/rest';
 import { closeSync, constants, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
-import { createPrivateKey } from 'node:crypto';
+import { createHash, createPrivateKey } from 'node:crypto';
 import { homedir } from 'node:os';
 import { types } from 'node:util';
 
@@ -21,6 +21,7 @@ import {
   ownData,
   setMachineRequestDiagnostics,
   getRateLimitDiagnostics,
+  rateLimitMessage,
   type RateLimitDiagnostics,
   type SafeMachineRequestDiagnostics,
 } from '../errors.js';
@@ -149,7 +150,7 @@ export async function createDeliveryGitHubClients(input: {
     if (machineAuthorEligible(selected.credentialEnv.token, env)) {
       const selection: MachineSelection = { env, signal: input.signal, selectors: sessionSelectors(env) };
       return withMachineAuthorCredential(env, input.signal, async (token, session) => {
-        const clients = personalClients(token, `gh:github.com:${session.executable}`, input.signal, session.login);
+        const clients = personalClients(token, `gh:github.com:${session.executable}`, input.signal, true);
         await clients.authenticatedAuthor!(input.signal);
         machineAuthorSelections.set(clients, selection);
         return clients;
@@ -445,15 +446,23 @@ async function selectedPrivateKey(
   }
 }
 
+/** Verified machine identities by sha256(token), read back once per process; a 401 drops the entry. */
+const machineIdentities = new Map<string, { actorLogin: string; credentialIdentity: string }>();
+const tokenKey = (token: string): string => createHash('sha256').update(token).digest('hex');
+/** Test hook: forget every remembered machine identity. */
+export function resetMachineIdentities(): void {
+  machineIdentities.clear();
+}
+
 function personalClients(
   token: string,
   credentialSource: string,
   signal?: AbortSignal,
-  machineLogin?: string,
+  machine = false,
 ): GitHubClients {
   if (!/^[A-Za-z0-9_-]{1,4096}$/u.test(token))
     throw new DeliveryError('Selected personal author token is malformed; verify the explicit credential.');
-  if (machineLogin !== undefined && (credentialSource.includes(token) || machineLogin.includes(token)))
+  if (machine && credentialSource.includes(token))
     throw new DeliveryError('Machine GitHub session readback is unsafe.');
   return buildClients(
     token,
@@ -463,11 +472,15 @@ function personalClients(
     undefined,
     async (requestSignal?: AbortSignal) => {
       const selectedSignal = requestSignal ?? signal;
+      // One readback per token per process: the identity cannot change under the same token.
+      const key = tokenKey(token);
+      const known = machine ? machineIdentities.get(key) : undefined;
+      if (known !== undefined) return known;
       try {
         const user = (
           await new Octokit({
             auth: token,
-            ...(machineLogin === undefined ? {} : { log: { debug() {}, info() {}, warn() {}, error() {} } }),
+            ...(machine ? { log: { debug() {}, info() {}, warn() {}, error() {} } } : {}),
             ...(selectedSignal === undefined ? {} : { request: { signal: selectedSignal } }),
           }).rest.users.getAuthenticated()
         ).data;
@@ -475,29 +488,33 @@ function personalClients(
           throw new DeliveryError('Personal author identity readback is incomplete.');
         }
         if (
-          machineLogin !== undefined &&
+          machine &&
           (user.type !== 'User' ||
-            user.login.toLowerCase() !== machineLogin.toLowerCase() ||
             !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/u.test(user.login) ||
             user.login.includes(token))
         )
-          throw new DeliveryError('Machine GitHub session identity does not match the selected active account.');
-        return { actorLogin: user.login, credentialIdentity: `user:${String(user.id)}` };
+          throw new DeliveryError('Machine GitHub session identity is not a valid user account.');
+        const identity = { actorLogin: user.login, credentialIdentity: `user:${String(user.id)}` };
+        if (machine) machineIdentities.set(key, identity);
+        return identity;
       } catch (error) {
         if (error instanceof DeliveryError) throw error;
         if ((error as { status?: number }).status === 401) {
+          machineIdentities.delete(key);
           throw new DeliveryError(
-            machineLogin === undefined
-              ? 'Configured personal author token is invalid or expired; refresh the selected token.'
-              : 'Machine GitHub session is invalid or expired; verify the selected github.com account.',
+            machine
+              ? 'Machine GitHub session is invalid or expired; verify the selected github.com account.'
+              : 'Configured personal author token is invalid or expired; refresh the selected token.',
           );
         }
+        const limited = rateLimitMessage(error);
+        if (limited !== undefined) throw new DeliveryError(limited);
         throw new DeliveryError('Personal author identity readback failed.');
       }
     },
     undefined,
     signal,
-    machineLogin !== undefined,
+    machine,
   );
 }
 
@@ -525,12 +542,16 @@ function buildClients(
   const observeRateLimit = (error: unknown, graphqlFailure = false) => {
     observedRateLimit = getRateLimitDiagnostics(error, graphqlFailure) ?? observedRateLimit;
   };
+  const forgetOn401 = (error: unknown) => {
+    if (machineSession && ownData(error, 'status') === 401) machineIdentities.delete(tokenKey(token));
+  };
   rest.hook.error('request', (error) => {
     observeRateLimit(error);
     throw error;
   });
   if (machineSession)
     rest.hook.error('request', (error, options) => {
+      forgetOn401(error);
       const safe = safeMachineRequestError(error, 'rest.request', restMachineEndpoint(options));
       const target = branchProtectionTarget(options);
       const responseTarget = branchProtectionTarget({ method: 'GET', url: ownData(ownData(error, 'response'), 'url') });
@@ -556,6 +577,7 @@ function buildClients(
       apply(target, receiver, args: unknown[]) {
         return (Reflect.apply(target, receiver, args) as Promise<unknown>).catch((error: unknown) => {
           observeRateLimit(error, true);
+          forgetOn401(error);
           throw machineSession ? safeMachineRequestError(error, 'graphql.request', 'graphql') : error;
         });
       },

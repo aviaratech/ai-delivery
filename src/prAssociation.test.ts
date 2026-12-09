@@ -724,9 +724,7 @@ async function machineRulesetOnlyFixture(published = true) {
     join(bin, 'gh'),
     `#!${process.execPath}
 const args=process.argv.slice(2);
-if(JSON.stringify(args)===JSON.stringify(['auth','status','--hostname','github.com','--active','--json','hosts']))
- process.stdout.write(JSON.stringify({hosts:{'github.com':[{host:'github.com',active:true,state:'success',login:'author'}]}}));
-else if(JSON.stringify(args)===JSON.stringify(['auth','token','--hostname','github.com','--user','author']))
+if(JSON.stringify(args)===JSON.stringify(['auth','token','--hostname','github.com']))
  process.stdout.write(${JSON.stringify(token)}+'\\n');
 else process.exit(91);
 `,

@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 
+import { rateLimitMessage } from '../errors.js';
 import { executeTool, type ExecutionContext } from '../dispatch.js';
 import { setLogsSuppressed } from '../logger.js';
 import { PACKAGE_VERSION, staleServerNotice } from '../version.js';
@@ -101,7 +102,7 @@ export function createAiDeliveryMcpServer(context: ExecutionContext, activeCalls
               ),
               isError: true,
             };
-          const message = error instanceof Error ? error.message : String(error);
+          const message = rateLimitMessage(error) ?? (error instanceof Error ? error.message : String(error));
           return { content: withNotice(message), isError: true };
         }
       },

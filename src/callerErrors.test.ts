@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { IssueValidationError } from './issueContract.js';
 import { executeTool } from './dispatch.js';
 import * as issues from './issue.js';
+import { rateLimitMessage } from './errors.js';
 import { createAiDeliveryMcpServer } from './mcp/index.js';
 import { getAiDeliveryMcpTool, type AiDeliveryMcpToolName } from './mcp/tools.js';
 
@@ -102,3 +103,49 @@ for (const [tool, input, message, code, path] of cases) {
     }
   });
 }
+
+const limited = (status: number, headers: Record<string, string>) =>
+  Object.assign(new Error('upstream'), { status, headers });
+const reset = new Date(2026, 11, 9, 16, 12);
+const now = new Date(2026, 11, 9, 15, 49);
+
+test('a rate-limited call names the reset time', () => {
+  const headers = { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset.getTime() / 1000) };
+  assert.equal(
+    rateLimitMessage(limited(403, headers), now),
+    'GitHub rate limit for this token is used up; it resets at 4:12 pm (in 23 min). Wait, then retry.',
+  );
+  assert.equal(
+    rateLimitMessage(limited(429, { 'retry-after': '90' }), now),
+    'GitHub rate limit for this token is used up; it resets at 3:50 pm (in 2 min). Wait, then retry.',
+  );
+  assert.equal(
+    rateLimitMessage(limited(429, {}), now),
+    'GitHub rate limit for this token is used up. Wait, then retry.',
+  );
+});
+
+test('a 403 without rate-limit headers is not reported as a rate limit', () => {
+  assert.equal(rateLimitMessage(limited(403, {}), now), undefined);
+});
+
+test('the MCP reply to a rate-limited call names the reset time', async () => {
+  const headers = { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600) };
+  vi.spyOn(issues, 'loadDeliveryContext').mockRejectedValue(limited(403, headers));
+  const server = createAiDeliveryMcpServer({ repoRoot: '/unrelated', repo: 'example/widget' });
+  const client = new Client({ name: 'caller-errors', version: '1' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  try {
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const reply = await client.callTool({ name: 'issue_info', arguments: { issueNumber: 1 } });
+    assert.equal(reply.isError, true);
+    assert.match(
+      JSON.stringify(reply.content),
+      /rate limit for this token is used up; it resets at .* \(in \d+ min\)/u,
+    );
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
