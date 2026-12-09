@@ -16,6 +16,7 @@ import {
   buildReviewArtifact,
   parseReviewVerdict,
   readRequiredReviewState,
+  assertReviewVerdictTarget,
   ReviewArtifactSchema,
   submitReview,
 } from './review.js';
@@ -1377,4 +1378,27 @@ test('submit shows the Lens line and labels the PR only with labels that exist',
   } finally {
     rmSync(state.root, { recursive: true, force: true });
   }
+});
+
+const identityRefusal =
+  'identity: Configured reviewer provider must match both requestedModel and effectiveModel families.';
+const aliasVerdict = (requestedModel: string, effectiveModel = 'claude-opus-5-5') =>
+  parseReviewVerdict(JSON.stringify({ ...verdictInput(), requestedModel, effectiveModel }));
+
+test('a Claude agent alias as requestedModel passes when the effective model is a full claude id', () => {
+  for (const alias of ['opus', 'sonnet', 'haiku'])
+    assertReviewVerdictTarget(aliasVerdict(alias), 'anthropic', head.sha);
+  assertReviewVerdictTarget(aliasVerdict('claude-opus-5-5'), 'anthropic', head.sha);
+});
+
+test('an alias still refuses for another provider, an unknown or capitalised name, or as effectiveModel', () => {
+  for (const [requested, effective, provider] of [
+    ['opus', 'claude-opus-5-5', 'openai'],
+    ['fast', 'claude-opus-5-5', 'anthropic'],
+    ['Opus', 'claude-opus-5-5', 'anthropic'],
+    ['opus', 'opus', 'anthropic'],
+  ] as const)
+    assert.throws(() => assertReviewVerdictTarget(aliasVerdict(requested, effective), provider, head.sha), {
+      message: identityRefusal,
+    });
 });

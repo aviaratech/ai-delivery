@@ -116,10 +116,11 @@ export function assertReviewVerdictTarget(
   selectedProvider: string,
   expectedHead: string,
 ): void {
-  const provider = (model: string) =>
+  // A Claude agent alias (the `model:` of a .claude/agents file) names only the requested model; the effective one is a full id.
+  const provider = (model: string, requested = false) =>
     /^(?:gpt-|o[134](?:-|$))/u.test(model)
       ? 'openai'
-      : model.startsWith('claude-')
+      : model.startsWith('claude-') || (requested && ['opus', 'sonnet', 'haiku'].includes(model))
         ? 'anthropic'
         : model.startsWith('gemini-')
           ? 'google'
@@ -127,8 +128,8 @@ export function assertReviewVerdictTarget(
             ? 'qwen'
             : null;
   if (
-    provider(verdict.requestedModel) === null ||
-    provider(verdict.requestedModel) !== selectedProvider ||
+    provider(verdict.requestedModel, true) === null ||
+    provider(verdict.requestedModel, true) !== selectedProvider ||
     provider(verdict.effectiveModel) !== selectedProvider
   )
     throw new DeliveryError(
