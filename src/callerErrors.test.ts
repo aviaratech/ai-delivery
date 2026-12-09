@@ -123,6 +123,10 @@ test('a rate-limited call names the reset time; a 403 without rate-limit headers
 test('the MCP reply to a machine rate-limited call names the reset time', async () => {
   const safe = new DeliveryError('Machine GitHub request failed; verify the selected account and repository access.');
   setMachineRequestDiagnostics(safe, {
+    phase: 'rest.request',
+    endpoint: 'issues.get',
+    code: undefined,
+    requestId: undefined,
     status: 403,
     remaining: '0',
     resetAt: String(Math.floor(Date.now() / 1000) + 600),
