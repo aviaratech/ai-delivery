@@ -10,9 +10,9 @@ import { syntheticDiscoveryConfig } from './fixtures/discovery.js';
 import type { DeliveryContext } from './issue.js';
 import { getNativeBlockerRelationships } from './github/relationships.js';
 import * as projectDelivery from './github/projectDelivery.js';
+import { issueProjectItemsResponse } from './fixtures/issueProjectItems.js';
 
 beforeEach(() => issue.clearIssueFieldCatalogCache());
-import { issueProjectItemsResponse } from './fixtures/issueProjectItems.js';
 
 function updateFixture() {
   const root = mkdtempSync(join(tmpdir(), 'ai-delivery-history-'));

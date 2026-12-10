@@ -23,8 +23,6 @@ import {
   clearIssueFieldCatalogCache,
   type DeliveryContext,
 } from './issue.js';
-
-beforeEach(() => clearIssueFieldCatalogCache());
 import { executeTool, startTrackedIssue } from './dispatch.js';
 import { digestValue } from './delivery/common.js';
 import { getAiDeliveryMcpTool } from './mcp/tools.js';
@@ -39,6 +37,8 @@ import {
 } from './issueContract.js';
 import { syntheticDiscoveryConfig } from './fixtures/discovery.js';
 import { withBuilder } from './fixtures/builderReady.js';
+
+beforeEach(() => clearIssueFieldCatalogCache());
 
 afterEach(() => {
   vi.restoreAllMocks();

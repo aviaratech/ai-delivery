@@ -1022,7 +1022,9 @@ async function readIssueFieldCatalog(context: DeliveryContext, capacityRead = fa
         throw new DeliveryError('Native issue field catalog has duplicate identities or names.');
       return catalog;
     })();
-    fresh.catch(() => issueFieldCatalogs.delete(org));
+    fresh.catch(() => {
+      if (issueFieldCatalogs.get(org) === fresh) issueFieldCatalogs.delete(org);
+    });
     issueFieldCatalogs.set(org, (read = fresh));
   }
   return read;
@@ -1030,10 +1032,15 @@ async function readIssueFieldCatalog(context: DeliveryContext, capacityRead = fa
 
 /** Points and Priority as configured, resolved from the shared org issue-field list. */
 async function nativeMetadataCatalog(context: DeliveryContext) {
-  return resolveNativeIssueFieldCatalog(
-    await readIssueFieldCatalog(context),
-    nativeIssueSettingsFromDeliveryConfig(context.config),
-  );
+  try {
+    return resolveNativeIssueFieldCatalog(
+      await readIssueFieldCatalog(context),
+      nativeIssueSettingsFromDeliveryConfig(context.config),
+    );
+  } catch (error) {
+    clearIssueFieldCatalogCache();
+    throw error;
+  }
 }
 
 async function readIssueFields(
