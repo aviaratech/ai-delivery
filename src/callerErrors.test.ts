@@ -4,8 +4,9 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, test, vi } from 'vitest';
 import { z } from 'zod';
 import { IssueValidationError } from './issueContract.js';
-import { executeTool } from './dispatch.js';
+import * as dispatch from './dispatch.js';
 import * as issues from './issue.js';
+import { DeliveryError, rateLimitMessage, setMachineRequestDiagnostics } from './errors.js';
 import { createAiDeliveryMcpServer } from './mcp/index.js';
 import { getAiDeliveryMcpTool, type AiDeliveryMcpToolName } from './mcp/tools.js';
 
@@ -70,22 +71,25 @@ afterEach(() => vi.restoreAllMocks());
 for (const [tool, input, message, code, path] of cases) {
   test(`${tool}: ${message}`, async () => {
     const load = vi.spyOn(issues, 'loadDeliveryContext');
-    await assert.rejects(executeTool(tool, input, { repoRoot: '/unrelated', repo: 'example/widget' }), (error) => {
-      if (error instanceof IssueValidationError) {
+    await assert.rejects(
+      dispatch.executeTool(tool, input, { repoRoot: '/unrelated', repo: 'example/widget' }),
+      (error) => {
+        if (error instanceof IssueValidationError) {
+          assert.deepEqual(
+            error.failures.map(({ message, code, field }) => ({ message, code, path: [field] })),
+            [{ message, code, path }],
+          );
+          return true;
+        }
+        assert.ok(error instanceof z.ZodError);
         assert.deepEqual(
-          error.failures.map(({ message, code, field }) => ({ message, code, path: [field] })),
+          error.issues.slice(0, 1).map(({ message, code, path }) => ({ message, code, path })),
           [{ message, code, path }],
         );
+        assert.deepEqual(error.issues.slice(1), []);
         return true;
-      }
-      assert.ok(error instanceof z.ZodError);
-      assert.deepEqual(
-        error.issues.slice(0, 1).map(({ message, code, path }) => ({ message, code, path })),
-        [{ message, code, path }],
-      );
-      assert.deepEqual(error.issues.slice(1), []);
-      return true;
-    });
+      },
+    );
     const server = createAiDeliveryMcpServer({ repoRoot: '/unrelated', repo: 'example/widget' });
     const client = new Client({ name: 'caller-errors', version: '1' });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -102,3 +106,46 @@ for (const [tool, input, message, code, path] of cases) {
     }
   });
 }
+
+const reset = new Date(2026, 11, 9, 16, 12);
+const now = new Date(2026, 11, 9, 15, 49);
+const limited = (status: number, remaining: string) =>
+  Object.assign(new Error('upstream'), {
+    status,
+    headers: { 'x-ratelimit-remaining': remaining, 'x-ratelimit-reset': String(reset.getTime() / 1000) },
+  });
+
+test('a rate-limited call names the reset time; a 403 without rate-limit headers is not one', () => {
+  assert.equal(
+    rateLimitMessage(limited(403, '0'), now),
+    'GitHub rate limit for this token is used up; it resets at 4:12 pm (in 23 min). Wait, then retry.',
+  );
+  assert.equal(rateLimitMessage(Object.assign(new Error('x'), { status: 403, headers: {} }), now), undefined);
+});
+
+test('the MCP reply to a machine rate-limited call names the reset time', async () => {
+  const safe = new DeliveryError('Machine GitHub request failed; verify the selected account and repository access.');
+  setMachineRequestDiagnostics(safe, {
+    phase: 'rest.request',
+    endpoint: 'issues.get',
+    code: undefined,
+    requestId: undefined,
+    status: 403,
+    remaining: '0',
+    resetAt: String(Math.floor(Date.now() / 1000) + 600),
+  });
+  vi.spyOn(dispatch, 'executeTool').mockRejectedValue(safe);
+  const server = createAiDeliveryMcpServer({ repoRoot: '/unrelated', repo: 'example/widget' });
+  const client = new Client({ name: 'caller-errors', version: '1' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  try {
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const reply = await client.callTool({ name: 'issue_info', arguments: { issueNumber: 1 } });
+    assert.equal(reply.isError, true);
+    assert.match(JSON.stringify(reply.content), /used up; it resets at .* \(in \d+ min\)/u);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});

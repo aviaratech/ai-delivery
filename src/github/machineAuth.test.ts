@@ -7,6 +7,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest';
 import {
   createDeliveryGitHubClients,
   hasBranchProtectionAbsence,
+  resetMachineIdentities,
   retainMachineAuthorForConfiguration,
   withAuthorGitToken,
 } from './client.js';
@@ -23,7 +24,6 @@ let home = '';
 let binary = '';
 let env: NodeJS.ProcessEnv;
 const token = 'fictional_machine_token_not_a_real_credential';
-const account = { host: 'github.com', active: true, state: 'success', login: 'fixture-user' };
 const config = {
   roles: {
     author: { authSource: 'personal' as const, identity: 'fixture-author', credentialEnv: { token: 'GH_TOKEN' } },
@@ -51,7 +51,7 @@ const appConfig = {
   },
 };
 
-function stub(input: { hosts?: unknown; statusRaw?: string; token?: string; fail?: 'status' | 'token' } = {}) {
+function stub(input: { token?: string; fail?: 'token' } = {}) {
   writeFileSync(
     binary,
     `#!${process.execPath}
@@ -60,11 +60,8 @@ const args=process.argv.slice(2);
 appendFileSync(${JSON.stringify(join(home, 'calls.jsonl'))},JSON.stringify({args,environmentNames:Object.keys(process.env).sort(),containsFictionalCredential:Object.values(process.env).includes(${JSON.stringify(token)}),coverageMatchesParent:process.env.NODE_V8_COVERAGE===${JSON.stringify(process.env.NODE_V8_COVERAGE)}})+'\\n');
 if(args[0]!=='auth')process.exit(91);
 if(args[1]===${JSON.stringify(input.fail ?? '')}){process.stderr.write('fictional_error_token_private_key_path_header');process.exit(1);}
-if(args[1]==='status'){
- if(JSON.stringify(args)!==JSON.stringify(['auth','status','--hostname','github.com','--active','--json','hosts']))process.exit(92);
- process.stdout.write(${JSON.stringify(input.statusRaw ?? JSON.stringify({ hosts: input.hosts ?? { 'github.com': [account] } }))});
-}else if(args[1]==='token'){
- if(JSON.stringify(args)!==JSON.stringify(['auth','token','--hostname','github.com','--user','fixture-user']))process.exit(93);
+if(args[1]==='token'){
+ if(JSON.stringify(args)!==JSON.stringify(['auth','token','--hostname','github.com']))process.exit(93);
  process.stdout.write(${JSON.stringify(input.token ?? token)}+'\\n');
 }else process.exit(94);
 `,
@@ -94,8 +91,10 @@ function calls(): {
     return [];
   }
 }
+let userReads = 0;
 function identity(status = 200, login = 'fixture-user', type = 'User') {
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    userReads += 1;
     const url = input instanceof Request ? input.url : String(input);
     assert.equal(url, 'https://api.github.com/user');
     assert.equal(init?.method ?? 'GET', 'GET');
@@ -142,6 +141,8 @@ function renderFailure(error: unknown): string {
   }
 }
 beforeEach(() => {
+  userReads = 0;
+  resetMachineIdentities();
   home = realpathSync(mkdtempSync(join(tmpdir(), 'ai-delivery-machine-session-')));
   const bin = join(home, 'bin');
   mkdirSync(bin);
@@ -158,50 +159,35 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-test('the absent conventional reference selects a pinned healthy account and proves its actual user', async () => {
+test('the absent conventional reference selects the active account and proves its actual user once', async () => {
   identity();
   const clients = await author();
   assert.equal(clients.authSource, 'personal');
   assert.equal(clients.credentialSource, `gh:github.com:${binary}`);
   assert.deepEqual(await clients.authenticatedAuthor!(), { actorLogin: 'fixture-user', credentialIdentity: 'user:42' });
+  assert.deepEqual(await (await author()).authenticatedAuthor!(), {
+    actorLogin: 'fixture-user',
+    credentialIdentity: 'user:42',
+  });
   assert.equal(await withAuthorGitToken(clients, (value) => value === token), true);
+  assert.equal(userReads, 1);
   assert.deepEqual(
     calls().map((x) => x.args),
     [
-      ['auth', 'status', '--hostname', 'github.com', '--active', '--json', 'hosts'],
-      ['auth', 'token', '--hostname', 'github.com', '--user', 'fixture-user'],
+      ['auth', 'token', '--hostname', 'github.com'],
+      ['auth', 'token', '--hostname', 'github.com'],
     ],
   );
 });
-test('inactive bad accounts do not invalidate or replace the healthy selected user', async () => {
-  stub({
-    hosts: { 'github.com': [account, { ...account, active: false, state: 'error', login: 'fixture-bot[bot]' }] },
-  });
+test('a rotated token is read back again', async () => {
   identity();
   await author();
-  assert.equal(calls().length, 2);
+  stub({ token: 'fictional_rotated_token' });
+  await author();
+  assert.equal(userReads, 2);
 });
-test.each([
-  ['missing', {}],
-  ['expired', { 'github.com': [{ ...account, state: 'error' }] }],
-  ['timeout', { 'github.com': [{ ...account, state: 'timeout' }] }],
-  ['no active', { 'github.com': [{ ...account, active: false }] }],
-  ['ambiguous', { 'github.com': [account, { ...account, login: 'other-user' }] }],
-  ['wrong host', { 'enterprise.example': [{ ...account, host: 'enterprise.example' }] }],
-  ['mismatched entry host', { 'github.com': [{ ...account, host: 'enterprise.example' }] }],
-  ['active bot', { 'github.com': [{ ...account, login: 'fixture-bot[bot]' }] }],
-])('%s status is refused even though JSON status exits zero', async (_label, hosts) => {
-  stub({ hosts });
-  await safeFailure(author(), /no unambiguous healthy active/u);
-  assert.equal(calls().length, 1);
-});
-test('malformed status never reaches token acquisition', async () => {
-  stub({ statusRaw: '{invalid fictional token body' });
-  await safeFailure(author(), /no unambiguous healthy active/u);
-  assert.equal(calls().length, 1);
-});
-test.each(['status', 'token'] as const)('%s failure with opaque stderr remains secret-safe', async (fail) => {
-  stub({ fail });
+test('token command failure with opaque stderr remains secret-safe', async () => {
+  stub({ fail: 'token' });
   await safeFailure(author(), /Machine GitHub session/u);
 });
 test('empty token output is refused without user lookup', async () => {
@@ -267,16 +253,39 @@ test('empty highest-precedence explicit override does not silently select a lowe
   assert.deepEqual(calls(), []);
 });
 test.each([
-  ['other-user', 'User'],
   ['fixture-user', 'Bot'],
-])('user %s/%s mismatch refuses before repository use', async (login, type) => {
+  ['fixture-bot[bot]', 'User'],
+])('user %s/%s is refused before repository use', async (login, type) => {
   identity(200, login, type);
-  await safeFailure(author(), /identity does not match/u);
+  await safeFailure(author(), /not a valid user account/u);
+});
+test('a rate-limited readback names the reset time and leaks no upstream text', async () => {
+  vi.stubGlobal(
+    'fetch',
+    async () =>
+      new Response(JSON.stringify({ message: token }), {
+        status: 403,
+        headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600) },
+      }),
+  );
+  await safeFailure(author(), /^GitHub rate limit for this token is used up; it resets at .* \(in \d+ min\)/u);
+});
+test('a 401 on a later request drops the remembered identity', async () => {
+  identity();
+  const clients = await author();
+  await clients.authenticatedAuthor!();
+  vi.stubGlobal('fetch', async () => new Response('{}', { status: 401 }));
+  await assert.rejects(clients.rest.repos.get({ owner: 'example', repo: 'widget' }));
+  identity();
+  await clients.authenticatedAuthor!();
+  assert.equal(userReads, 2);
 });
 test('expired selected machine token never switches to another session', async () => {
   identity(401);
   await safeFailure(author(), /Machine GitHub session is invalid or expired/u);
+  await safeFailure(author(), /Machine GitHub session is invalid or expired/u);
   assert.equal(calls().length, 2);
+  assert.equal(userReads, 2);
 });
 test('unsupported explicit enterprise host is refused before launching gh, even with a token', async () => {
   for (const selected of [env, { ...env, GH_TOKEN: token }])
@@ -355,7 +364,7 @@ test('repository read and simulated write permission refusal preserve status and
     /cannot access/u,
   );
   await safeFailure(clients.graphql('query { repository(owner:"example",name:"widget") { id } }'), /cannot access/u);
-  assert.equal(calls().length, 2);
+  assert.equal(calls().length, 1);
 });
 
 test('machine REST request diagnostics reach the real CLI renderer without private response data', async () => {
@@ -387,7 +396,7 @@ test('machine REST request diagnostics reach the real CLI renderer without priva
       return true;
     },
   );
-  assert.equal(calls().length, 2);
+  assert.equal(calls().length, 1);
 });
 
 test.each(['rest', 'graphql', 'graphql200'] as const)(
@@ -628,7 +637,7 @@ test.each([500, 200])(
         return true;
       },
     );
-    assert.equal(calls().length, 2);
+    assert.equal(calls().length, 1);
   },
 );
 
@@ -670,7 +679,7 @@ test('real machine REST failures classify only the finite guarded-delivery endpo
       assert.equal(renderFailure(error).includes(token), false);
       return true;
     });
-  assert.equal(calls().length, 2);
+  assert.equal(calls().length, 1);
 });
 
 test.each([401, 403, 404])(
@@ -697,7 +706,7 @@ test.each([401, 403, 404])(
         return true;
       },
     );
-    assert.equal(calls().length, 2);
+    assert.equal(calls().length, 1);
   },
 );
 
@@ -738,9 +747,9 @@ test('repository discovery and subsequent command construction retain one select
   process.env = env;
   try {
     retainMachineAuthorForConfiguration(config, clients);
-    stub({ hosts: { 'github.com': [{ ...account, login: 'other-user' }] } });
+    stub({ token: 'fictional_other_account_token' });
     assert.equal(await createDeliveryGitHubClients({ config, identity: 'fixture-author', role: 'author' }), clients);
-    assert.equal(calls().length, 2);
+    assert.equal(calls().length, 1);
     const explicit = await createDeliveryGitHubClients({
       config: structuredClone(config),
       identity: 'fixture-author',
@@ -780,7 +789,7 @@ test('the existing delivery context uses one central machine account across actu
     const body = JSON.parse(init!.body as string) as { query: string };
     assert.ok(!body.query.includes('mutation'));
     // A later active-account change cannot silently rebind this command.
-    stub({ hosts: { 'github.com': [{ ...account, login: 'other-user' }] } });
+    stub({ token: 'fictional_other_account_token' });
     return new Response(JSON.stringify({ data: await syntheticDiscoveryClients().graphql(body.query) }), {
       headers: { 'content-type': 'application/json' },
     });
@@ -795,7 +804,7 @@ test('the existing delivery context uses one central machine account across actu
       actorLogin: 'fixture-user',
       credentialIdentity: 'user:42',
     });
-    assert.equal(calls().length, 2);
+    assert.equal(calls().length, 1);
     assert.ok(requests.includes('https://api.github.com/graphql'));
   } finally {
     process.env = original;
@@ -846,7 +855,7 @@ test.each(['GH_TOKEN', 'GH_CONFIG_DIR'] as const)(
       );
       assert.equal(requests.filter((url) => url === 'https://api.github.com/user').length, 1);
       assert.ok(requests.includes('https://api.github.com/graphql'));
-      assert.equal(calls().length, 2);
+      assert.equal(calls().length, 1);
     } finally {
       process.env = original;
     }

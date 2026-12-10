@@ -110,6 +110,25 @@ export function getRateLimitDiagnostics(error: unknown, graphqlFailure = false):
     graphqlFailure,
   );
 }
+/** Plain-language rate-limit text naming the reset time; undefined when the error is not a rate limit. */
+export function rateLimitMessage(error: unknown, now = new Date()): string | undefined {
+  const limit = getRateLimitDiagnostics(error);
+  if (limit === undefined) return undefined;
+  const resetMs =
+    limit.resetAtSeconds !== undefined
+      ? limit.resetAtSeconds * 1000
+      : limit.retryAfterSeconds !== undefined
+        ? now.getTime() + limit.retryAfterSeconds * 1000
+        : undefined;
+  const base = 'GitHub rate limit for this token is used up';
+  if (resetMs === undefined) return `${base}. Wait, then retry.`;
+  const reset = new Date(resetMs);
+  const hour = reset.getHours() % 12 || 12;
+  const clock = `${String(hour)}:${String(reset.getMinutes()).padStart(2, '0')} ${reset.getHours() < 12 ? 'am' : 'pm'}`;
+  const minutes = Math.max(1, Math.ceil((resetMs - now.getTime()) / 60_000));
+  return `${base}; it resets at ${clock} (in ${String(minutes)} min). Wait, then retry.`;
+}
+
 const diagnostics = new WeakMap<DeliveryError, Readonly<SafeMachineRequestDiagnostics>>();
 
 export function setMachineRequestDiagnostics(

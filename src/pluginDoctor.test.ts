@@ -188,20 +188,8 @@ vi.mock('node:child_process', async (original) => ({
       ])
         assert.equal(options.env[name], undefined);
       fixture.ghCalls.push(args);
-      if (args[1] === 'status')
-        callback(
-          null,
-          JSON.stringify({
-            hosts: {
-              'github.com': [{ active: true, host: 'github.com', login: 'fixture-author-login', state: 'success' }],
-            },
-          }),
-          'fictional-opaque-stderr',
-        );
-      else {
-        assert.deepEqual(args, ['auth', 'token', '--hostname', 'github.com', '--user', 'fixture-author-login']);
-        callback(null, 'fictional_machine_author_value', 'fictional-opaque-stderr');
-      }
+      assert.deepEqual(args, ['auth', 'token', '--hostname', 'github.com']);
+      callback(null, 'fictional_machine_author_value', 'fictional-opaque-stderr');
       return;
     }
     assert.equal(binary, process.execPath);
@@ -599,11 +587,7 @@ test.each(['codex', 'claude-code'])(
       assert.equal(result.authProbe?.nativeGuiPropagation, 'unverified');
       assert.ok(!JSON.stringify(result).includes('fictional_machine_author_value'));
     }
-    assert.equal(
-      fixture.ghCalls.length,
-      6,
-      'One status/token selection per command, retained across routing and operation',
-    );
+    assert.equal(fixture.ghCalls.length, 3, 'One token selection per command, retained across routing and operation');
   },
 );
 test('absent default author input still gates missing reviewer references before machine/session/key access', async () => {

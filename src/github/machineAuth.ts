@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process';
 import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { delimiter, isAbsolute, join } from 'node:path';
-import { z } from 'zod';
 
 import { DeliveryError } from '../errors.js';
 
@@ -32,20 +31,6 @@ export const MACHINE_AUTH_ENV_NAMES = [
   'LOCALAPPDATA',
   'SystemRoot',
 ] as const;
-
-const Status = z.object({
-  hosts: z.record(
-    z.string(),
-    z.array(
-      z.object({
-        active: z.boolean(),
-        host: z.string(),
-        login: z.string(),
-        state: z.string(),
-      }),
-    ),
-  ),
-});
 
 function executable(env: NodeJS.ProcessEnv): string {
   for (const directory of (env.PATH ?? '').split(delimiter)) {
@@ -124,45 +109,17 @@ async function capture(path: string, args: string[], env: NodeJS.ProcessEnv, sig
 export async function withMachineAuthorCredential<T>(
   env: NodeJS.ProcessEnv,
   signal: AbortSignal | undefined,
-  use: (token: string, selected: { login: string; executable: string }) => Promise<T>,
+  use: (token: string, selected: { executable: string }) => Promise<T>,
 ): Promise<T> {
   assertSupportedAuthorHost(env);
   const selectedEnvironment = sessionEnvironment(env);
   const path = executable(selectedEnvironment);
-  let login: string;
-  try {
-    // JSON exit zero does not prove success. Inactive accounts must neither
-    // invalidate the selected account nor become an alternate identity.
-    const status = Status.parse(
-      JSON.parse(
-        await capture(
-          path,
-          ['auth', 'status', '--hostname', 'github.com', '--active', '--json', 'hosts'],
-          selectedEnvironment,
-          signal,
-        ),
-      ) as unknown,
-    );
-    if (Object.keys(status.hosts).length !== 1 || !status.hosts['github.com']) throw new Error('Host mismatch');
-    const active = status.hosts['github.com'].filter((entry) => entry.active);
-    const account = active[0];
-    if (
-      active.length !== 1 ||
-      account?.host !== 'github.com' ||
-      account.state !== 'success' ||
-      !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/u.test(account.login)
-    )
-      throw new Error('Account unavailable');
-    login = account.login;
-  } catch {
-    throw new DeliveryError(
-      'Machine GitHub session has no unambiguous healthy active github.com user; verify gh auth status for this host.',
-    );
-  }
+  // The token command reads the active account from local config with no network call;
+  // the GET /user readback in the client is the identity check.
   const token = (
-    await capture(path, ['auth', 'token', '--hostname', 'github.com', '--user', login], selectedEnvironment, signal)
+    await capture(path, ['auth', 'token', '--hostname', 'github.com'], selectedEnvironment, signal)
   ).trim();
   if (!/^[A-Za-z0-9_-]{1,4096}$/u.test(token))
     throw new DeliveryError('Machine GitHub session token is unavailable or invalid; verify the selected account.');
-  return use(token, { login, executable: path });
+  return use(token, { executable: path });
 }
