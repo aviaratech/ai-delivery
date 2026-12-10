@@ -1343,6 +1343,74 @@ test('WIP evaluates every matching lane and capacity overrides cannot resume a d
   assert.equal(f.comments.length, 0);
 });
 
+const STACK_BASE = 'c'.repeat(40);
+
+/** Issue 18 blocks 17 and has a linked branch at STACK_BASE; every other issue sees the fixture's own branches. */
+function stackedFixture(blockerBody?: string) {
+  const f = fixture();
+  f.controls.blockers = true;
+  const { graphql } = f.context.clients;
+  f.context.clients.graphql = (async (query: string, input: Record<string, unknown>) =>
+    query.includes('DeliveryIssueBranches') && input.issue === 18
+      ? {
+          repository: {
+            issue: {
+              linkedBranches: {
+                nodes: [
+                  {
+                    ref: {
+                      name: 'issue/18',
+                      target: { oid: STACK_BASE },
+                      repository: { nameWithOwner: 'example/widget' },
+                    },
+                  },
+                ],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+            },
+          },
+        }
+      : graphql(query, input)) as typeof graphql;
+  if (blockerBody !== undefined) {
+    const get = f.context.clients.rest.issues.get;
+    f.context.clients.rest.issues.get = (async (input: Parameters<typeof get>[0]) => {
+      const result = await get(input);
+      return input?.issue_number === 18 ? { ...result, data: { ...result.data, body: blockerBody } } : result;
+    }) as typeof get;
+  }
+  return f;
+}
+
+test('a stacked start cuts the branch from the blocker branch head and records it in Status; no base refuses naming base', async () => {
+  const f = stackedFixture();
+  await assert.rejects(startTrackedIssue(f.context, { issueNumber: 17 }), /base/u);
+  assert.equal(f.branchWrites.length, 0);
+  const result = await startTrackedIssue(f.context, {
+    issueNumber: 17,
+    base: STACK_BASE,
+  });
+  assert.equal('headSha' in result && result.headSha, STACK_BASE);
+  assert.equal(f.branchWrites.length, 1);
+  assert.equal(f.branchWrites[0]!.oid, STACK_BASE);
+  assert.match(f.live.body, new RegExp(`#18 open; stacked on ${STACK_BASE}`, 'u'));
+  assert.equal(f.getStatus(), 'Active');
+});
+
+test('a stacked start refuses a base that is not an open blocker branch head', async () => {
+  const f = stackedFixture();
+  await assert.rejects(startTrackedIssue(f.context, { issueNumber: 17, base: 'd'.repeat(40) }), /#18/u);
+  assert.equal(f.branchWrites.length, 0);
+  const none = fixture();
+  await assert.rejects(startTrackedIssue(none.context, { issueNumber: 17, base: STACK_BASE }), /open native blocker/u);
+  assert.equal(none.branchWrites.length, 0);
+});
+
+test('a stacked start refuses a money-path blocker', async () => {
+  const f = stackedFixture(renderIssueBody({ ...ready(), moneyPath: true }));
+  await assert.rejects(startTrackedIssue(f.context, { issueNumber: 17, base: STACK_BASE }), /#18 is a money-path/u);
+  assert.equal(f.branchWrites.length, 0);
+});
+
 test('WIP distinguishes an explicitly unset native Status from omitted Status evidence', async () => {
   for (const status of ['Unset', 'Missing']) {
     const f = fixture();

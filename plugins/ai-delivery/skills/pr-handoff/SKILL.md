@@ -36,6 +36,9 @@ gh pr merge <pr> --repo <owner/name> --squash --match-head-commit <sha>
 - **Merging.** GitHub's branch rules decide when the PR can merge.
   `--match-head-commit` merges only the reviewed head. If GitHub refuses, fix
   the reason it gives.
+- **Stacked ticket.** A ticket started with `issue_start` `base` on an open blocker's
+  branch opens its PR only after the blocker merges and you rebase onto main.
+  Review and merge run as above.
 - **Unclear results.** If a command times out or its result is unclear, run
   `pr:info` before retrying, so you don't create a duplicate.
 - **Reviewer setup.** To check a reviewer App's setup without posting

@@ -235,6 +235,7 @@ program
   .option('--milestone <number>')
   .option('--parent <number>')
   .option('--branch <branch>')
+  .option('--base <sha>', "Head sha of an open blocker's linked branch: start a stacked ticket from it")
   .option('--resume-created')
   .action(async (o: Record<string, string | boolean>) =>
     run('issue_start', {
@@ -253,6 +254,7 @@ program
       milestone: int(o.milestone as string),
       parentIssueNumber: int(o.parent as string),
       branch: o.branch,
+      base: o.base,
       resumeCreated: o.resumeCreated === true,
     }),
   );
