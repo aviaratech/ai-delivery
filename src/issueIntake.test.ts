@@ -1420,6 +1420,15 @@ test('a stacked start refuses a base that is not an open blocker branch head', a
   assert.equal(none.branchWrites.length, 0);
 });
 
+test('a stacked start refuses a blocker whose body has no readable moneyPath field', async () => {
+  const f = stackedFixture('A free-text legacy body.');
+  await assert.rejects(
+    startTrackedIssue(f.context, { issueNumber: 17, base: STACK_BASE }),
+    /#18 is a money-path issue or has no readable/u,
+  );
+  assert.equal(f.branchWrites.length, 0);
+});
+
 test('a stacked start refuses a money-path blocker', async () => {
   const f = stackedFixture(renderIssueBody({ ...ready(), moneyPath: true }));
   await assert.rejects(startTrackedIssue(f.context, { issueNumber: 17, base: STACK_BASE }), /#18 is a money-path/u);
