@@ -1466,15 +1466,18 @@ export function getIncompleteIssueUpdate(error: unknown): IncompleteIssueUpdateR
 }
 
 /** issue_start base writes `stacked on <sha>` into the Status blockers line; that issue is worked while its blocker is open. */
-const stackedInProgress = (info: IssueInfo) =>
-  info.projectStatus === 'In Progress' && /^- \*\*Blockers:\*\*.*\bstacked on [a-f0-9]{40}\b/mu.test(info.body);
+const stackedInProgress = (info: IssueInfo, input: UpdateIssueInput) =>
+  info.projectStatus === 'In Progress' &&
+  input.park !== true &&
+  input.blockedBy === undefined &&
+  /^- \*\*Blockers:\*\*.*\bstacked on [a-f0-9]{40}\b/mu.test(info.body.split('\n\n## Problem\n\n')[0]!);
 
 function updateProjectStatus(info: IssueInfo, input: UpdateIssueInput) {
   return (
     input.projectStatus?.status ??
     (info.state === 'closed' || info.projectStatus === 'Done'
       ? 'Done'
-      : info.blockedBy.length > 0 && !stackedInProgress(info)
+      : info.blockedBy.length > 0 && !stackedInProgress(info, input)
         ? 'Blocked'
         : input.park === true || input.blockedBy !== undefined || info.projectStatus === null
           ? 'Todo'

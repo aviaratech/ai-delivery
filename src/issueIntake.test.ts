@@ -1417,6 +1417,8 @@ test('issue_update keeps a stacked issue In Progress while its blocker is open; 
   const kept = await updateIssue(stacked.context, { issueNumber: 17, status: { latestJournal: 'Building.' } });
   assert.equal(kept.projectStatus, 'In Progress');
   assert.equal(stacked.getStatus(), 'Active');
+  const restated = await updateIssue(stacked.context, { issueNumber: 17, blockedBy: [18] });
+  assert.equal(restated.projectStatus, 'Blocked');
 
   const plain = fixture();
   plain.controls.blockers = true;
