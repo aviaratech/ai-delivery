@@ -23,6 +23,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import * as githubClients from '../github/client.js';
 import { IssueFields, renderIssueBody } from '../issueContract.js';
 import { digestBytes, digestValue } from '../delivery/common.js';
+import { clearIssueFieldCatalogCache } from '../issue.js';
 import { createAiDeliveryMcpServer } from '../mcp/index.js';
 import type { ExecutionContext } from '../dispatch.js';
 import { syntheticDiscoveryClients } from './discovery.js';
@@ -84,6 +85,7 @@ export function inertTarget(
   registerDisposal: (cleanup: () => Promise<void>) => void = (cleanup) => onTestFinished(cleanup),
 ) {
   assert.equal(fixtureOwner, undefined, 'The previous fixture must finish disposal before another owns global ports');
+  clearIssueFieldCatalogCache();
   signal?.throwIfAborted();
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'ai-delivery-inert-target-')));
   const owned = lstatSync(base);
