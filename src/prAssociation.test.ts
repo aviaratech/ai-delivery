@@ -2008,12 +2008,6 @@ describe('explicit native non-closing reference delivery', () => {
       },
     ],
     [
-      'moved default base',
-      (state: ReturnType<typeof fixture>['state']) => {
-        state.baseSha = 'd'.repeat(40);
-      },
-    ],
-    [
       'incomplete commits',
       (state: ReturnType<typeof fixture>['state']) => {
         state.commitReadback = { repository: null };
@@ -2039,6 +2033,24 @@ describe('explicit native non-closing reference delivery', () => {
       assert.equal(state.promotions + state.creations + state.updates, 0);
     });
   }
+
+  it('promotes a draft References PR after the default base advances and refuses invalid base refs', async () => {
+    const { context, state } = fixture(true, true);
+    state.remoteBase.object.sha = 'd'.repeat(40);
+    await publishPr(context, { ...input, draft: false });
+    assert.equal(state.promotions, 1);
+    assert.equal((await prInfo(context, input)).prNumber, 23);
+    for (const ref of [
+      { ref: 'refs/heads/other', object: { type: 'commit', sha: base } },
+      { ref: 'refs/heads/main', object: { type: 'tag', sha: base } },
+      { ref: 'refs/heads/main', object: { type: 'commit', sha: 'not-a-sha' } },
+    ]) {
+      state.remoteBase = ref;
+      await assert.rejects(prInfo(context, input), /default base is incomplete/u);
+      await assert.rejects(publishPr(context, { ...input, draft: false }), /default base is incomplete/u);
+    }
+    assert.equal(state.promotions, 1);
+  });
 
   it('requires complete empty closing associations including later pages', async () => {
     const { context, state } = fixture(true, true);
