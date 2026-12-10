@@ -128,7 +128,7 @@ test('a start-order fence warns fences.start-order and does not block readiness'
 });
 test('the blocked failure names each open native blocker', () => {
   const message = (blockedBy: number[]) => evaluate({ blockedBy }).failures.find((f) => f.code === 'blocked')?.message;
-  assert.equal(message([17]), 'Resolve open native blockers #17 before autonomous development.');
+  assert.match(message([17]) ?? '', /#17/u);
   assert.match(message([17, 18]) ?? '', /#17, #18/u);
   assert.equal(message([]), undefined);
 });

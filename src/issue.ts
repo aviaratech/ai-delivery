@@ -3083,6 +3083,7 @@ export async function readyCheck(
     issueNumber: number;
     trackingParent: boolean;
   }) => void,
+  stacked = false,
 ): Promise<AgentReadinessResult> {
   const observation = await readIssueInfo(context, issueNumber);
   const { info } = observation;
@@ -3093,7 +3094,7 @@ export async function readyCheck(
     requireComplete: context.readPageLimit !== undefined,
   });
   onReadback?.({ ...observation, trackingParent });
-  return evaluateAgentReadiness({
+  const result = evaluateAgentReadiness({
     blockedBy: info.blockedBy,
     body: info.body,
     ...(info.points === undefined ? {} : { points: info.points }),
@@ -3103,6 +3104,33 @@ export async function readyCheck(
     ...(info.issueType === null ? {} : { issueType: info.issueType }),
     trackingParent,
   });
+  if (!stacked) return result;
+  const failures = result.failures.filter((failure) => failure.code !== 'blocked');
+  return { ...result, failures, ready: failures.length === 0 };
+}
+
+/** A stacked start: base must be the head of an open blocker's linked branch, and no blocker may be a money-path issue. */
+export async function assertStackedBase(context: DeliveryContext, base: string, blockers: readonly number[]) {
+  if (blockers.length === 0) throw new DeliveryError('Start base needs an open native blocker; start without base.');
+  for (const number of blockers) {
+    const row = (await context.clients.rest.issues.get({ ...context.repo, issue_number: number })).data;
+    let moneyPath = true;
+    try {
+      const parsed = parseIssueBody(row.body ?? '', { title: row.title });
+      moneyPath = parsed.legacy || parsed.issue.moneyPath === true;
+    } catch (error) {
+      if (!(error instanceof IssueValidationError)) throw error;
+    }
+    if (moneyPath)
+      throw new DeliveryError(
+        `Blocker #${String(number)} is a money-path issue or has no readable moneyPath field; wait for it to merge before starting this issue.`,
+      );
+  }
+  for (const number of blockers)
+    if ((await linkedIssueBranches(context, number)).some((branch) => branch.sha === base)) return;
+  throw new DeliveryError(
+    `Start base ${base} is not the head of a branch linked to ${blockers.map((n) => '#' + String(n)).join(', ')}; pass the blocker branch head sha.`,
+  );
 }
 
 interface LinkedIssueBranch {
@@ -3191,7 +3219,12 @@ export async function issueBranch(context: DeliveryContext, issueNumber: number,
   }
   return branches[0]!.name;
 }
-export async function startIssueBranch(context: DeliveryContext, issueNumber: number, selected?: string) {
+export async function startIssueBranch(
+  context: DeliveryContext,
+  issueNumber: number,
+  selected?: string,
+  stackedBase?: string,
+) {
   const issue = (await context.clients.rest.issues.get({ ...context.repo, issue_number: issueNumber })).data;
   if (issue.number !== issueNumber || 'pull_request' in issue || issue.state !== 'open')
     throw new DeliveryError('Start requires the requested open GitHub issue.');
@@ -3211,8 +3244,10 @@ export async function startIssueBranch(context: DeliveryContext, issueNumber: nu
   if (existing.length === 1)
     return { issueNumber, issueUrl: issue.html_url, branch: name, headSha: existing[0]!.sha, reused: true };
   const repository = (await context.clients.rest.repos.get({ ...context.repo })).data;
-  const base = (await context.clients.rest.git.getRef({ ...context.repo, ref: `heads/${repository.default_branch}` }))
-    .data.object.sha;
+  const base =
+    stackedBase ??
+    (await context.clients.rest.git.getRef({ ...context.repo, ref: `heads/${repository.default_branch}` })).data.object
+      .sha;
   if (!/^[a-f0-9]{40}$/u.test(base) || !repository.node_id)
     throw new DeliveryError('GitHub repository default branch identity is incomplete.');
   await context.clients.graphql(
@@ -3236,17 +3271,32 @@ export async function startIssueBranch(context: DeliveryContext, issueNumber: nu
 }
 
 /** One live read, right before a Status write: the issue is still open and still meets the ready contract. */
-async function assertReadyAndOpen(context: DeliveryContext, issueNumber: number, closedMessage: string) {
+async function assertReadyAndOpen(
+  context: DeliveryContext,
+  issueNumber: number,
+  closedMessage: string,
+  stacked = false,
+) {
   let state: string | undefined;
-  const ready = await readyCheck(context, issueNumber, ({ info }) => {
-    state = info.state;
-  });
+  const ready = await readyCheck(
+    context,
+    issueNumber,
+    ({ info }) => {
+      state = info.state;
+    },
+    stacked,
+  );
   if (!ready.ready) throw new IssueValidationError(ready.failures);
   if (state !== 'open') throw new DeliveryError(closedMessage);
 }
 
 /** Recheck native eligibility before an explicit start changes its selected Project. */
-export async function startIssueProject(context: DeliveryContext, issueNumber: number, overrideReason?: string) {
+export async function startIssueProject(
+  context: DeliveryContext,
+  issueNumber: number,
+  overrideReason?: string,
+  stacked = false,
+) {
   const issue = (await context.clients.rest.issues.get({ ...context.repo, issue_number: issueNumber })).data;
   if (issue.number !== issueNumber || 'pull_request' in issue || issue.state !== 'open' || !issue.node_id)
     throw new DeliveryError('Start requires the requested open GitHub issue before Project synchronization.');
@@ -3259,7 +3309,7 @@ export async function startIssueProject(context: DeliveryContext, issueNumber: n
     status: 'In Progress',
     beforeAdvance: async () => {
       await assertIssueStartCapacity(context, issueNumber, overrideReason, true);
-      await assertReadyAndOpen(context, issueNumber, 'Start requires the requested open issue.');
+      await assertReadyAndOpen(context, issueNumber, 'Start requires the requested open issue.', stacked);
     },
   });
 }

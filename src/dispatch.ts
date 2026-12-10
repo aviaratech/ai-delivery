@@ -17,6 +17,7 @@ import {
   startIssueBranch,
   startIssueProject,
   assertIssueStartCapacity,
+  assertStackedBase,
   updateIssue,
   batchUpdateIssues,
   type BatchUpdateIssueInput,
@@ -138,6 +139,7 @@ export async function startTrackedIssue(
         repo: context.config.repository,
         issueNumber: number,
         ...(input.overrideReason === undefined ? {} : { overrideReason: input.overrideReason }),
+        ...(input.base === undefined ? {} : { base: input.base }),
         ...((branch?.branch ?? optionalString(input, 'branch')) === undefined
           ? {}
           : { branch: branch?.branch ?? optionalString(input, 'branch') }),
@@ -230,13 +232,26 @@ export async function startTrackedIssue(
     }
   }
   try {
-    const readiness = await readyCheck(context, number);
+    const base = optionalString(input, 'base');
+    let openBlockers: number[] = [];
+    const readiness = await readyCheck(
+      context,
+      number,
+      ({ info }) => (openBlockers = info.blockedBy),
+      base !== undefined,
+    );
     if (!readiness.ready) throw new IssueValidationError(readiness.failures);
+    if (base !== undefined) await assertStackedBase(context, base, openBlockers);
     await assertIssueStartCapacity(context, number, optionalString(input, 'overrideReason'));
     branchAttempted = true;
-    branch = await startIssueBranch(context, number, optionalString(input, 'branch'));
+    branch = await startIssueBranch(context, number, optionalString(input, 'branch'), base);
     phase = 'project-status';
-    await startIssueProject(context, number, optionalString(input, 'overrideReason'));
+    if (base !== undefined && branch.headSha === base)
+      await updateIssue(context, {
+        issueNumber: number,
+        status: { blockers: `${openBlockers.map((n) => '#' + String(n)).join(', ')} open; stacked on ${base}` },
+      });
+    await startIssueProject(context, number, optionalString(input, 'overrideReason'), base !== undefined);
     phase = 'journal';
     await journalIssueStart(context, number);
     return {
@@ -260,6 +275,7 @@ export async function startTrackedIssue(
           repo: context.config.repository,
           issueNumber: number,
           ...(input.overrideReason === undefined ? {} : { overrideReason: input.overrideReason }),
+          ...(input.base === undefined ? {} : { base: input.base }),
           ...((branch?.branch ?? optionalString(input, 'branch')) === undefined
             ? {}
             : { branch: branch?.branch ?? optionalString(input, 'branch') }),

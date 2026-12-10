@@ -59,7 +59,7 @@ export function evaluateAgentReadiness(input: {
     add(
       'blocked',
       'blockedBy',
-      `Resolve open native blockers ${input.blockedBy.map((n) => '#' + String(n)).join(', ')} before autonomous development.`,
+      `Resolve open native blockers ${input.blockedBy.map((n) => '#' + String(n)).join(', ')} before autonomous development, or start a stacked ticket with base set to the blocker branch head sha.`,
     );
   if (input.trackingParent)
     add('tracking-parent', 'parent', 'Dispatch an executable sub-issue instead of the tracking parent.');

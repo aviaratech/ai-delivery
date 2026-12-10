@@ -112,6 +112,11 @@ const NormalStart = z.strictObject(
     requestId: z.string().trim().min(1).max(256).optional(),
     resumeCreated: z.boolean().optional(),
     branch: z.string().min(1).optional(),
+    base: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/u)
+      .optional()
+      .describe("Head sha of an open blocker's linked branch: starts a stacked ticket from it."),
   },
   { error: acceptedKeysError },
 );
