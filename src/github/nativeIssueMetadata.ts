@@ -64,9 +64,8 @@ export function nativeIssueSettingsFromDeliveryConfig(config: Pick<DeliveryConfi
 const apiHeaders = { 'X-GitHub-Api-Version': NATIVE_ISSUE_API_VERSION } as const;
 
 export async function clearConfiguredNativeIssuePoints(input: {
-  catalog?: NativeIssueFieldCatalog;
+  catalog: NativeIssueFieldCatalog;
   issueNumber: number;
-  org: string;
   owner: string;
   repo: string;
   rest: NativeIssueMetadataRest;
@@ -76,7 +75,7 @@ export async function clearConfiguredNativeIssuePoints(input: {
   if (existing.points === undefined) {
     return;
   }
-  const catalog = input.catalog ?? (await getConfiguredNativeIssueFieldCatalog(input));
+  const { catalog } = input;
   assertCatalogMatchesSettings(catalog, input.settings);
   await input.rest.request('DELETE /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values/{issue_field_id}', {
     headers: apiHeaders,
@@ -91,18 +90,6 @@ export async function clearConfiguredNativeIssuePoints(input: {
       `Native issue metadata readback retained Points ${String(readback.points)} after clearing issue #${String(input.issueNumber)}.`,
     );
   }
-}
-
-export async function getConfiguredNativeIssueFieldCatalog(input: {
-  org: string;
-  rest: NativeIssueMetadataRest;
-  settings: NativeIssueSettings;
-}): Promise<NativeIssueFieldCatalog> {
-  const response = await input.rest.request('GET /orgs/{org}/issue-fields', {
-    headers: apiHeaders,
-    org: input.org,
-  });
-  return resolveNativeIssueFieldCatalog(response.data, input.settings);
 }
 
 export async function getConfiguredNativeIssueMetadata(input: {
@@ -169,10 +156,9 @@ export function resolveNativeIssueFieldCatalog(raw: unknown, settings: NativeIss
 }
 
 export async function setConfiguredNativeIssueMetadata(input: {
-  catalog?: NativeIssueFieldCatalog;
+  catalog: NativeIssueFieldCatalog;
   issueNumber: number;
   metadata: ConfiguredNativeIssueMetadata;
-  org: string;
   owner: string;
   repo: string;
   rest: NativeIssueMetadataRest;
@@ -181,7 +167,7 @@ export async function setConfiguredNativeIssueMetadata(input: {
   if (input.metadata.points === undefined && input.metadata.priority === undefined) {
     return {};
   }
-  const catalog = input.catalog ?? (await getConfiguredNativeIssueFieldCatalog(input));
+  const { catalog } = input;
   assertCatalogMatchesSettings(catalog, input.settings);
   const issueFieldValues: { field_id: number; value: string }[] = [];
   if (input.metadata.points !== undefined) {

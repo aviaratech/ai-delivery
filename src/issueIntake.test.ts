@@ -5,7 +5,7 @@ import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, test, vi } from 'vitest';
+import { afterEach, beforeEach, test, vi } from 'vitest';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -20,6 +20,7 @@ import {
   readyCheck,
   issueInfo,
   listIssues,
+  clearIssueFieldCatalogCache,
   type DeliveryContext,
 } from './issue.js';
 import { executeTool, startTrackedIssue } from './dispatch.js';
@@ -36,6 +37,8 @@ import {
 } from './issueContract.js';
 import { syntheticDiscoveryConfig } from './fixtures/discovery.js';
 import { withBuilder } from './fixtures/builderReady.js';
+
+beforeEach(() => clearIssueFieldCatalogCache());
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -2340,6 +2343,7 @@ test('current MCP update/read/list/start routes enforce deferral and recorded WI
     );
     await call('issue_update', { issueNumber: 17, undefer: true });
     f.controls.capacityMode = true;
+    (await import('./issue.js')).clearIssueFieldCatalogCache(); // capacity mode serves a different catalog; resetModules left a fresh copy
     f.live.labels = ['critical'];
     f.context.config = {
       ...f.context.config,

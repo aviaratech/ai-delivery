@@ -1,10 +1,11 @@
 import { quietReadViewResponse } from './readView.js';
 import { issueProjectItemsResponse } from './issueProjectItems.js';
-import type { DeliveryContext } from '../issue.js';
+import { clearIssueFieldCatalogCache, type DeliveryContext } from '../issue.js';
 import { IssueFields, renderIssueBody } from '../issueContract.js';
 import { syntheticDiscoveryConfig } from './discovery.js';
 import { withBuilder } from './builderReady.js';
 export function issue63Fixture() {
+  clearIssueFieldCatalogCache();
   const ready = IssueFields.parse({
     title: 'Guard active widget dependency additions',
     points: 2,
