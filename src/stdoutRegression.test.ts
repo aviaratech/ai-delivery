@@ -90,8 +90,8 @@ function fixture(developmentFails = false): { context: DeliveryContext; cleanup:
     if (route === 'GET /orgs/{org}/issue-fields')
       return {
         data: [
-          { id: 101, name: 'Estimate', data_type: 'single_select' },
-          { id: 102, name: 'Urgency', data_type: 'single_select' },
+          { id: 101, name: 'Estimate', data_type: 'single_select', options: ['1', '2', '4'].map((name) => ({ name })) },
+          { id: 102, name: 'Urgency', data_type: 'single_select', options: ['High', 'Low'].map((name) => ({ name })) },
         ],
       };
     if (route === 'GET /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values')
