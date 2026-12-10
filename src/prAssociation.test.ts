@@ -644,6 +644,20 @@ describe('remote closing PR creation', () => {
     );
     assert.equal(state.submissions + state.updates, 0);
   });
+
+  it('points a reference-only PR to nonClosing before independent review', async () => {
+    const { reviewerContext, state, artifact } = fixture(true, true);
+    await assert.rejects(
+      submitFormalReview(reviewerContext, { issueNumber: 17, prNumber: 23, artifact }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, /nonClosing: true/u);
+        assert.doesNotMatch(error.message, /Closes|issue_pr_create/u);
+        return true;
+      },
+    );
+    assert.equal(state.submissions + state.updates, 0);
+  });
 });
 
 function rulesetOnlyFixture(published = true) {
