@@ -592,9 +592,7 @@ async function readNonClosingReference(context: DeliveryContext, issueNumber: nu
   );
   await verifyNonClosingCommits(context, pr);
   if (!pr.merged) {
-    const ref = (await context.clients.rest.git.getRef({ ...context.repo, ref: `heads/${pr.base.ref}` })).data;
-    if (ref.ref !== `refs/heads/${pr.base.ref}` || ref.object.type !== 'commit' || !validSha(ref.object.sha))
-      throw new DeliveryError('Non-closing default base is incomplete.');
+    await readDefaultBase(context, pr.base.ref);
   }
   const after = await openReferenceIssue(context, issueNumber);
   sameReferenceIssue(issue, after);
@@ -662,6 +660,14 @@ function nativeId(value: unknown): value is string {
 }
 function validSha(value: unknown): value is string {
   return typeof value === 'string' && Sha.test(value);
+}
+async function readDefaultBase(context: DeliveryContext, branch: string) {
+  const ref = (await context.clients.rest.git.getRef({ ...context.repo, ref: `heads/${branch}` })).data;
+  if (ref.ref !== `refs/heads/${branch}` || ref.object.type !== 'commit' || !validSha(ref.object.sha))
+    throw new DeliveryError(
+      `Default branch ${branch} did not read back as a commit on refs/heads/${branch}; check it on GitHub, then call again.`,
+    );
+  return ref;
 }
 function validBranch(value: unknown): asserts value is string {
   if (
@@ -1540,18 +1546,14 @@ export async function publishPr(
       );
       refuseClosingDirective(current.title);
       await verifyNonClosingCommits(context, current);
-      const baseRef = (await context.clients.rest.git.getRef({ ...context.repo, ref: `heads/${base}` })).data;
-      if (baseRef.ref !== `refs/heads/${base}` || baseRef.object.type !== 'commit' || !validSha(baseRef.object.sha))
-        throw new DeliveryError('Non-closing transition default base is incomplete.');
+      await readDefaultBase(context, base);
       sameReferencePr(current, await getPr(context, current.number));
     }
     await preserveIssue();
     return current;
   };
   const readNew = async () => {
-    const baseRef = (await context.clients.rest.git.getRef({ ...context.repo, ref: `heads/${base}` })).data;
-    if (baseRef.ref !== `refs/heads/${base}` || baseRef.object.type !== 'commit' || !validSha(baseRef.object.sha))
-      throw new DeliveryError('Incomplete publication default base.');
+    const baseRef = await readDefaultBase(context, base);
     if (publicationBaseSha !== undefined && publicationBaseSha !== baseRef.object.sha)
       throw new DeliveryError('Publication default base drifted before creation.');
     publicationBaseSha = baseRef.object.sha;

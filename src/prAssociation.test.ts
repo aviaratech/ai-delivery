@@ -1870,6 +1870,7 @@ describe('explicit native non-closing reference delivery', () => {
 
   it('transitions only an exact selected author PR, then reuses the verified body without another update', async () => {
     const { context, state } = fixture();
+    state.remoteBase.object.sha = 'd'.repeat(40);
     const transition = { ...input, body: 'Deliver widget while retaining its issue.' };
     const preview = await publishPr(context, { ...transition, dryRun: true });
     assert.ok('bodyTransition' in preview);
@@ -2040,17 +2041,21 @@ describe('explicit native non-closing reference delivery', () => {
     await publishPr(context, { ...input, draft: false });
     assert.equal(state.promotions, 1);
     assert.equal((await prInfo(context, input)).prNumber, 23);
-    for (const ref of [
-      { ref: 'refs/heads/other', object: { type: 'commit', sha: base } },
-      { ref: 'refs/heads/main', object: { type: 'tag', sha: base } },
-      { ref: 'refs/heads/main', object: { type: 'commit', sha: 'not-a-sha' } },
-    ]) {
-      state.remoteBase = ref;
-      await assert.rejects(prInfo(context, input), /default base is incomplete/u);
-      await assert.rejects(publishPr(context, { ...input, draft: false }), /default base is incomplete/u);
-    }
-    assert.equal(state.promotions, 1);
   });
+
+  for (const ref of [
+    { ref: 'refs/heads/other', object: { type: 'commit', sha: base } },
+    { ref: 'refs/heads/main', object: { type: 'tag', sha: base } },
+    { ref: 'refs/heads/main', object: { type: 'commit', sha: 'not-a-sha' } },
+  ]) {
+    it(`refuses ready and info without mutation when the default base reads back as ${JSON.stringify(ref)}`, async () => {
+      const { context, state } = fixture(true, true);
+      state.remoteBase = ref;
+      await assert.rejects(prInfo(context, input), /did not read back/u);
+      await assert.rejects(publishPr(context, { ...input, draft: false }), /did not read back/u);
+      assert.equal(state.promotions + state.creations + state.updates, 0);
+    });
+  }
 
   it('requires complete empty closing associations including later pages', async () => {
     const { context, state } = fixture(true, true);
