@@ -27,6 +27,7 @@ import {
   parseConfiguredNativeIssueMetadata,
   type NativeIssueDatePatch,
   clearConfiguredNativeIssuePoints,
+  resolveNativeIssueFieldCatalog,
   getConfiguredNativeIssueMetadata,
   nativeIssueSettingsFromDeliveryConfig,
   setConfiguredNativeIssueMetadata,
@@ -702,7 +703,7 @@ export async function createIssue(
           ...(input.points === undefined ? {} : { points: input.points }),
           ...(input.priority === undefined ? {} : { priority: input.priority }),
         },
-        org: config.native.organization,
+        catalog: await nativeMetadataCatalog(context),
         owner: repo.owner,
         repo: repo.repo,
         rest: clients.rest,
@@ -740,7 +741,7 @@ export async function createIssue(
     if (input.parentIssueNumber !== undefined)
       await clearConfiguredNativeIssuePoints({
         issueNumber: input.parentIssueNumber,
-        org: config.native.organization,
+        catalog: await nativeMetadataCatalog(context),
         owner: repo.owner,
         repo: repo.repo,
         rest: clients.rest,
@@ -804,11 +805,14 @@ export interface ListIssuesInput {
   perPage?: number;
 }
 
-const FieldCatalogEntry = z.object({
-  id: z.number().int().positive().safe(),
-  name: z.string().min(1),
-  data_type: z.enum(['text', 'number', 'date', 'single_select', 'multi_select']),
-});
+// Loose: the Points and Priority options stay on the entries for resolveNativeIssueFieldCatalog.
+const FieldCatalogEntry = z
+  .object({
+    id: z.number().int().positive().safe(),
+    name: z.string().min(1),
+    data_type: z.enum(['text', 'number', 'date', 'single_select', 'multi_select']),
+  })
+  .loose();
 const FieldValueEntry = z.object({
   issue_field_id: z.number().int().positive().safe(),
   issue_field_name: z.string().min(1),
@@ -987,24 +991,49 @@ async function issueFieldPages(
   }
 }
 
+const issueFieldCatalogs = new Map<string, Promise<z.infer<typeof FieldCatalogEntry>[]>>();
+
+/** Drops the per-process org issue-field list; the next read fetches it fresh. */
+export function clearIssueFieldCatalogCache(): void {
+  issueFieldCatalogs.clear();
+}
+
+/** The org issue-field list, read once per process and shared by every caller until a conflict drops it. */
 async function readIssueFieldCatalog(context: DeliveryContext, capacityRead = false, strictRead = false) {
-  const catalog = z
-    .array(FieldCatalogEntry)
-    .parse(
-      await issueFieldPages(
-        context,
-        'GET /orgs/{org}/issue-fields',
-        { org: context.config.native.organization },
-        capacityRead ? Math.min(context.readPageLimit ?? 20, 20) : context.readPageLimit,
-        strictRead,
-      ),
-    );
-  if (
-    new Set(catalog.map((field) => field.name)).size !== catalog.length ||
-    new Set(catalog.map((field) => field.id)).size !== catalog.length
-  )
-    throw new DeliveryError('Native issue field catalog has duplicate identities or names.');
-  return catalog;
+  const org = context.config.native.organization;
+  let read = issueFieldCatalogs.get(org);
+  if (read === undefined) {
+    const fresh = (async () => {
+      const catalog = z
+        .array(FieldCatalogEntry)
+        .parse(
+          await issueFieldPages(
+            context,
+            'GET /orgs/{org}/issue-fields',
+            { org },
+            capacityRead ? Math.min(context.readPageLimit ?? 20, 20) : context.readPageLimit,
+            strictRead,
+          ),
+        );
+      if (
+        new Set(catalog.map((field) => field.name)).size !== catalog.length ||
+        new Set(catalog.map((field) => field.id)).size !== catalog.length
+      )
+        throw new DeliveryError('Native issue field catalog has duplicate identities or names.');
+      return catalog;
+    })();
+    fresh.catch(() => issueFieldCatalogs.delete(org));
+    issueFieldCatalogs.set(org, (read = fresh));
+  }
+  return read;
+}
+
+/** Points and Priority as configured, resolved from the shared org issue-field list. */
+async function nativeMetadataCatalog(context: DeliveryContext) {
+  return resolveNativeIssueFieldCatalog(
+    await readIssueFieldCatalog(context),
+    nativeIssueSettingsFromDeliveryConfig(context.config),
+  );
 }
 
 async function readIssueFields(
@@ -1035,8 +1064,10 @@ async function readIssueFields(
       definition.name !== field.issue_field_name ||
       definition.data_type !== field.data_type ||
       observed.has(field.issue_field_id)
-    )
+    ) {
+      clearIssueFieldCatalogCache();
       throw new DeliveryError('Native issue field readback conflicts with its catalog.');
+    }
     observed.add(field.issue_field_id);
     if (
       capacityRead &&
@@ -1604,12 +1635,12 @@ async function prepareIssueUpdate(context: DeliveryContext, input: UpdateIssueIn
     ['issueNumber', 'title', 'state', 'closeReason', 'closeout', 'supersededBy', 'preserveHistory'].includes(key),
   );
   const dateChanges = await prepareIssueDates(context, input);
-  const currentContent = await issueInfo(context, input.issueNumber);
+  const { info: currentContent, issueNodeId } = await readIssueInfo(context, input.issueNumber);
   const archivedItemId = preserveArchived
     ? await assertIssueProjectWritable({
         preserveArchived: true,
         graphql: clients.graphql,
-        issueNodeId: (await clients.rest.issues.get({ ...repo, issue_number: input.issueNumber })).data.node_id,
+        issueNodeId,
         org: config.native.organization,
         ...(context.projectConfiguration ? { configuration: context.projectConfiguration } : {}),
         settings: projectSettingsFromDeliveryConfig(config),
@@ -1750,20 +1781,15 @@ async function prepareIssueUpdate(context: DeliveryContext, input: UpdateIssueIn
             ? [`**Unblocks:** ${unblocks.numbers.map((n) => `#${String(n)}`).join(', ')}`]
             : []),
         ].join('\n\n');
-  const target = (await clients.rest.issues.get({ ...repo, issue_number: input.issueNumber })).data;
   if (
-    target.number !== input.issueNumber ||
-    'pull_request' in target ||
-    !target.node_id ||
-    target.html_url !== currentContent.url ||
-    new URL(target.html_url).pathname.toLowerCase() !==
-      `/${repo.owner}/${repo.repo}/issues/${String(input.issueNumber)}`.toLowerCase()
+    new URL(currentContent.url).pathname.toLowerCase() !==
+    `/${repo.owner}/${repo.repo}/issues/${String(input.issueNumber)}`.toLowerCase()
   )
     throw new DeliveryError('History target is not the requested issue.');
   await assertIssueProjectWritable({
     preserveArchived,
     graphql: clients.graphql,
-    issueNodeId: target.node_id,
+    issueNodeId,
     org: config.native.organization,
     ...(context.projectConfiguration ? { configuration: context.projectConfiguration } : {}),
     settings: projectSettingsFromDeliveryConfig(config),
@@ -1779,7 +1805,7 @@ async function prepareIssueUpdate(context: DeliveryContext, input: UpdateIssueIn
     currentContent,
     projectOnly,
     preserveArchived,
-    nativeTarget: { nodeId: target.node_id, url: target.html_url },
+    nativeTarget: { nodeId: issueNodeId, url: currentContent.url },
     dateChanges,
     priorContent,
     historyBody,
@@ -1992,7 +2018,7 @@ async function applyIssueUpdate(
         ...(input.points === undefined || !pending('points') ? {} : { points: input.points }),
         ...(input.priority === undefined || !pending('priority') ? {} : { priority: input.priority }),
       },
-      org: config.native.organization,
+      catalog: await nativeMetadataCatalog(context),
       owner: repo.owner,
       repo: repo.repo,
       rest: clients.rest,
@@ -2015,7 +2041,7 @@ async function applyIssueUpdate(
   if (input.parentIssueNumber !== undefined && input.parentIssueNumber !== null && pending('parentPoints'))
     await clearConfiguredNativeIssuePoints({
       issueNumber: input.parentIssueNumber,
-      org: config.native.organization,
+      catalog: await nativeMetadataCatalog(context),
       owner: repo.owner,
       repo: repo.repo,
       rest: clients.rest,
@@ -2055,22 +2081,15 @@ async function applyIssueUpdate(
   const priorRateObservation = clients.rateLimitObservation?.();
   try {
     await assertProjectTransition(context, plan);
-    const info = await issueInfo(context, input.issueNumber);
+    // The one REST readback; it refuses a foreign identity and carries the Project status from GraphQL.
+    const { info } = await readIssueInfo(context, input.issueNumber, true, plan.nativeTarget);
     latestProjectStatus = info.projectStatus;
     status = updateProjectStatus(info, input);
-    const target = (await clients.rest.issues.get({ issue_number: input.issueNumber, ...repo })).data;
-    if (
-      target.node_id !== plan.nativeTarget.nodeId ||
-      target.html_url !== plan.nativeTarget.url ||
-      target.number !== input.issueNumber ||
-      'pull_request' in target
-    )
-      throw new DeliveryError('Native closure readback returned a foreign issue identity.');
     const archivedItemId = plan.preserveArchived
       ? await assertIssueProjectWritable({
           preserveArchived: true,
           graphql: clients.graphql,
-          issueNodeId: target.node_id,
+          issueNodeId: plan.nativeTarget.nodeId,
           org: config.native.organization,
           ...(context.projectConfiguration ? { configuration: context.projectConfiguration } : {}),
           settings: projectSettingsFromDeliveryConfig(config),
@@ -2109,7 +2128,7 @@ async function applyIssueUpdate(
               beforeAdvance: () => assertProjectTransition(context, plan, true),
             }),
         graphql: clients.graphql,
-        issueNodeId: target.node_id,
+        issueNodeId: plan.nativeTarget.nodeId,
         org: config.native.organization,
         ...(configuration ? { configuration } : {}),
         settings: projectSettingsFromDeliveryConfig(config),
@@ -2120,7 +2139,7 @@ async function applyIssueUpdate(
         await readBackProjectItem({
           graphql: clients.graphql,
           configuration,
-          issueNodeId: target.node_id,
+          issueNodeId: plan.nativeTarget.nodeId,
           itemId: projected.itemId,
           status,
         });
@@ -2132,7 +2151,11 @@ async function applyIssueUpdate(
           (await clients.authenticatedAuthor!()).actorLogin,
         );
       }
-      readback = await issueInfo(context, input.issueNumber);
+      // The Project sync writes nothing over REST, so only the Project status needs re-reading.
+      const settled = await readProjectStatus(context, plan.nativeTarget.nodeId);
+      readback = { ...info, projectStatus: settled?.status ?? null };
+      if (settled?.review) readback.inReview = true;
+      else delete readback.inReview;
       if (readback.projectStatus !== status)
         throw new DeliveryError('Project Status readback disagrees with the requested outcome.');
     }
@@ -2728,6 +2751,17 @@ export interface IssueInfo {
   warnings?: IssueDiagnostic[];
 }
 
+function readProjectStatus(context: DeliveryContext, issueNodeId: string) {
+  return getIssueProjectStatus({
+    graphql: context.clients.graphql,
+    issueNodeId,
+    org: context.config.native.organization,
+    ...(context.readPageLimit === undefined ? {} : { maxPages: context.readPageLimit }),
+    ...(context.projectConfiguration ? { configuration: context.projectConfiguration } : {}),
+    settings: projectSettingsFromDeliveryConfig(context.config),
+  });
+}
+
 async function readIssueInfo(
   context: DeliveryContext,
   issueNumber: number,
@@ -2739,10 +2773,10 @@ async function readIssueInfo(
   const issue = (await clients.rest.issues.get({ issue_number: issueNumber, owner: repo.owner, repo: repo.repo })).data;
   if ('pull_request' in issue) throw new DeliveryError('Requested issue number is a pull request.');
   if (
-    !includeProject &&
+    expectedTarget !== undefined &&
     (issue.number !== issueNumber ||
-      issue.node_id !== expectedTarget?.nodeId ||
-      issue.html_url !== expectedTarget?.url ||
+      issue.node_id !== expectedTarget.nodeId ||
+      issue.html_url !== expectedTarget.url ||
       new URL(issue.html_url).pathname.toLowerCase() !==
         `/${repo.owner}/${repo.repo}/issues/${String(issueNumber)}`.toLowerCase())
   )
@@ -2759,16 +2793,7 @@ async function readIssueInfo(
         ? {}
         : { maxPages: context.readPageLimit, requireRepositoryIdentity: true, issueNodeId: issue.node_id }),
     }),
-    includeProject
-      ? getIssueProjectStatus({
-          graphql: clients.graphql,
-          issueNodeId: issue.node_id,
-          org: config.native.organization,
-          ...(context.readPageLimit === undefined ? {} : { maxPages: context.readPageLimit }),
-          ...(context.projectConfiguration ? { configuration: context.projectConfiguration } : {}),
-          settings: projectSettingsFromDeliveryConfig(config),
-        })
-      : Promise.resolve(null),
+    includeProject ? readProjectStatus(context, issue.node_id) : Promise.resolve(null),
   ]);
   const metadata = parseConfiguredNativeIssueMetadata(
     nativeFields.values,

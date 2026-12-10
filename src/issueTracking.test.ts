@@ -3,13 +3,15 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'vitest';
+import { beforeEach, test } from 'vitest';
 import * as issue from './issue.js';
 import { getAiDeliveryMcpTool } from './mcp/tools.js';
 import { syntheticDiscoveryConfig } from './fixtures/discovery.js';
 import type { DeliveryContext } from './issue.js';
 import { getNativeBlockerRelationships } from './github/relationships.js';
 import * as projectDelivery from './github/projectDelivery.js';
+
+beforeEach(() => issue.clearIssueFieldCatalogCache());
 import { issueProjectItemsResponse } from './fixtures/issueProjectItems.js';
 
 function updateFixture() {
