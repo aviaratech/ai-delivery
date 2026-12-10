@@ -233,7 +233,12 @@ export async function startTrackedIssue(
   try {
     const base = optionalString(input, 'base');
     let openBlockers: number[] = [];
-    const readiness = await readyCheck(context, number, ({ info }) => (openBlockers = info.blockedBy), base !== undefined);
+    const readiness = await readyCheck(
+      context,
+      number,
+      ({ info }) => (openBlockers = info.blockedBy),
+      base !== undefined,
+    );
     if (!readiness.ready) throw new IssueValidationError(readiness.failures);
     if (base !== undefined) await assertStackedBase(context, base, openBlockers);
     await assertIssueStartCapacity(context, number, optionalString(input, 'overrideReason'));
