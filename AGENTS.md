@@ -42,7 +42,7 @@ asked for by name.
 - Test commands against recorded GitHub responses. Don't test internal
   plumbing or the wording of docs.
 - An error is one sentence: what failed and what to do.
-- `aviaratech/ai` pins no ai-delivery version; hosts run the installed plugin. An ai-facing change reaches agents only after a release and each host's upgrade and restart (README "Upgrade a host").
+- `aviaratech/ai` pins no ai-delivery version; hosts run the installed plugin. An ai-facing change reaches agents only after a release and each host's upgrade and restart (README "Upgrade a host"). Every host upgrade also runs `PATH=$HOME/.nvm/versions/node/v26.2.0/bin:$PATH npm install -g @aviaratech/ai-delivery@<version>`, so the CLI on PATH (which reviewers and the plugin update run) matches the plugin; `which -a ai-delivery` must list one copy.
 
 ## Stop and ask Paul
 
