@@ -1396,6 +1396,21 @@ test('a stacked start cuts the branch from the blocker branch head and records i
   assert.equal(f.getStatus(), 'Active');
 });
 
+test('a stacked start that fails after the branch returns a resume that keeps base', async () => {
+  const f = stackedFixture();
+  f.controls.journalFailure = true;
+  const refused = (await startTrackedIssue(f.context, { issueNumber: 17, base: STACK_BASE })) as {
+    status: string;
+    safeResume: { arguments: Record<string, unknown> };
+  };
+  assert.equal(refused.status, 'start-incomplete');
+  assert.equal(refused.safeResume.arguments.base, STACK_BASE);
+  f.controls.journalFailure = false;
+  await startTrackedIssue(f.context, refused.safeResume.arguments);
+  assert.equal(f.branchWrites.length, 1);
+  assert.match(f.live.body, new RegExp(`stacked on ${STACK_BASE}`, 'u'));
+});
+
 test('a stacked start refuses a base that is not an open blocker branch head', async () => {
   const f = stackedFixture();
   await assert.rejects(startTrackedIssue(f.context, { issueNumber: 17, base: 'd'.repeat(40) }), /#18/u);

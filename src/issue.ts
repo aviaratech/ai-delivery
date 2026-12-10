@@ -3116,13 +3116,14 @@ export async function assertStackedBase(context: DeliveryContext, base: string, 
     const row = (await context.clients.rest.issues.get({ ...context.repo, issue_number: number })).data;
     let moneyPath = true;
     try {
-      moneyPath = parseIssueBody(row.body ?? '', { title: row.title }).issue.moneyPath === true;
+      const parsed = parseIssueBody(row.body ?? '', { title: row.title });
+      moneyPath = parsed.legacy || parsed.issue.moneyPath === true;
     } catch (error) {
       if (!(error instanceof IssueValidationError)) throw error;
     }
     if (moneyPath)
       throw new DeliveryError(
-        `Blocker #${String(number)} is a money-path issue or its body is unreadable; wait for it to merge before starting this issue.`,
+        `Blocker #${String(number)} is a money-path issue or has no readable moneyPath field; wait for it to merge before starting this issue.`,
       );
   }
   for (const number of blockers)

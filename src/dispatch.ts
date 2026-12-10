@@ -139,6 +139,7 @@ export async function startTrackedIssue(
         repo: context.config.repository,
         issueNumber: number,
         ...(input.overrideReason === undefined ? {} : { overrideReason: input.overrideReason }),
+        ...(input.base === undefined ? {} : { base: input.base }),
         ...((branch?.branch ?? optionalString(input, 'branch')) === undefined
           ? {}
           : { branch: branch?.branch ?? optionalString(input, 'branch') }),
@@ -245,7 +246,7 @@ export async function startTrackedIssue(
     branchAttempted = true;
     branch = await startIssueBranch(context, number, optionalString(input, 'branch'), base);
     phase = 'project-status';
-    if (base !== undefined)
+    if (base !== undefined && branch.headSha === base)
       await updateIssue(context, {
         issueNumber: number,
         status: { blockers: `${openBlockers.map((n) => '#' + String(n)).join(', ')} open; stacked on ${base}` },
@@ -274,6 +275,7 @@ export async function startTrackedIssue(
           repo: context.config.repository,
           issueNumber: number,
           ...(input.overrideReason === undefined ? {} : { overrideReason: input.overrideReason }),
+          ...(input.base === undefined ? {} : { base: input.base }),
           ...((branch?.branch ?? optionalString(input, 'branch')) === undefined
             ? {}
             : { branch: branch?.branch ?? optionalString(input, 'branch') }),
