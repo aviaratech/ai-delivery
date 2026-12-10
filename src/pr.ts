@@ -835,7 +835,9 @@ async function verifyIssuePr(
       undefined,
       forReview && !hasClosingLink(pr.body, issueNumber)
         ? {
-            missingMessage: `Missing \`Closes #${issueNumber}\` in PR #${prNumber}. Restore it with issue_pr_create(${JSON.stringify({ repo: context.config.repository, issueNumber, head: pr.head.ref })}).`,
+            missingMessage: hasReferenceBody(context, issueNumber, pr.body)
+              ? `PR #${prNumber} references #${issueNumber} without closing it. Resubmit with "nonClosing": true in the verdict file (or nonClosing: true on the MCP call).`
+              : `Missing \`Closes #${issueNumber}\` in PR #${prNumber}. Restore it with issue_pr_create(${JSON.stringify({ repo: context.config.repository, issueNumber, head: pr.head.ref })}).`,
           }
         : {},
     );
