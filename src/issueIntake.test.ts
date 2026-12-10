@@ -1411,6 +1411,20 @@ test('a stacked start that fails after the branch returns a resume that keeps ba
   assert.match(f.live.body, new RegExp(`stacked on ${STACK_BASE}`, 'u'));
 });
 
+test('issue_update keeps a stacked issue In Progress while its blocker is open; an unstacked blocked issue goes Blocked', async () => {
+  const stacked = stackedFixture();
+  await startTrackedIssue(stacked.context, { issueNumber: 17, base: STACK_BASE });
+  const kept = await updateIssue(stacked.context, { issueNumber: 17, status: { latestJournal: 'Building.' } });
+  assert.equal(kept.projectStatus, 'In Progress');
+  assert.equal(stacked.getStatus(), 'Active');
+
+  const plain = fixture();
+  plain.controls.blockers = true;
+  plain.setStatus('Active');
+  const blocked = await updateIssue(plain.context, { issueNumber: 17, status: { latestJournal: 'Building.' } });
+  assert.equal(blocked.projectStatus, 'Blocked');
+});
+
 test('a stacked start refuses a base that is not an open blocker branch head', async () => {
   const f = stackedFixture();
   await assert.rejects(startTrackedIssue(f.context, { issueNumber: 17, base: 'd'.repeat(40) }), /#18/u);
