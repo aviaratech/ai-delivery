@@ -11,7 +11,7 @@ import {
   type UserDeliverySettings,
 } from './config/deliveryConfig.js';
 import { syntheticDiscoveryClients, syntheticDiscoveryConfig } from './fixtures/discovery.js';
-import { createDeliveryGitHubClients, withAuthorGitToken } from './github/client.js';
+import { createDeliveryGitHubClients } from './github/client.js';
 
 // These are fictional settings/environment contracts. They do not launch a native
 // host, contact GitHub, or establish authenticated/native installation readiness.
@@ -147,7 +147,6 @@ describe('synthetic native-plugin credential contract', () => {
     assert.equal(author.role, 'author');
     assert.equal(author.authSource, 'personal');
     assert.equal(author.credentialSource, 'env:DELIVERY_AUTHOR_TOKEN');
-    assert.equal(await withAuthorGitToken(author, (selected) => selected === token), true);
     // No authenticatedAuthor/appActorLogin callback is invoked in this fixture.
     assert.equal(loaded.roles.reviewer.identity, 'fixture-reviewer');
   });

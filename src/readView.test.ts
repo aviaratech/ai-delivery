@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { afterEach, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 
 import { recordedIssue233Links, recordedPr235Summary } from './fixtures/readView.js';
 import * as projectDelivery from './github/projectDelivery.js';
 import * as issues from './issue.js';
 import type { DeliveryContext } from './issue.js';
 import * as prs from './pr.js';
+import { getAiDeliveryMcpTool } from './mcp/tools.js';
+import { projectToolOutput } from './toolOutput.js';
 import { issueView, journals, latestJournal, prView, readIssueLinks, readPrSummary, summarizePr } from './readView.js';
 
 const pr235 = recordedPr235Summary.repository.pullRequest;
@@ -82,6 +84,7 @@ test('a response that drifts from the expected shape is refused, not guessed', (
 test('the latest typed journal wins over later plain comments', () => {
   const [journal] = recordedIssue233Links.repository.issue.comments.nodes;
   const plain = {
+    databaseId: 2,
     author: { login: 'someone' },
     body: 'LGTM',
     createdAt: '2026-10-29T00:00:00Z',
@@ -178,6 +181,7 @@ test('a linked issue keeps the In Review flag of its Project item', async () => 
 test('journals lists every typed journal oldest first with its full body', () => {
   const [recorded] = recordedIssue233Links.repository.issue.comments.nodes;
   const plain = {
+    databaseId: 2,
     author: { login: 'someone' },
     body: 'LGTM',
     createdAt: '2026-10-29T00:00:00Z',
@@ -222,4 +226,41 @@ test('issue_info verbose adds every journal; the default view has none', async (
     },
   ]);
   assert.equal('journals' in (await issueView(ctx, 233, { verbose: false })), false);
+});
+
+test('issue_info comments: n returns the last n of every kind, oldest first, in one read', async () => {
+  vi.spyOn(issues, 'issueInfo').mockResolvedValue({ issueNumber: 233 } as Awaited<ReturnType<typeof issues.issueInfo>>);
+  const [journal] = recordedIssue233Links.repository.issue.comments.nodes;
+  const plain = (databaseId: number, author: { login: string } | null) => ({
+    ...journal!,
+    databaseId,
+    author,
+    body: `plain ${String(databaseId)}`,
+  });
+  const nodes = [journal!, plain(2, { login: 'someone' }), { ...journal!, databaseId: 3 }, plain(4, null)];
+  const graphql = vi.fn(async () => ({
+    repository: { issue: { ...recordedIssue233Links.repository.issue, comments: { nodes } } },
+  }));
+  const ctx = { ...context(null), clients: { graphql } } as unknown as DeliveryContext;
+
+  const { comments } = await issueView(ctx, 233, { verbose: false, comments: 3 });
+  expect(comments?.map(({ id, author }) => [id, author])).toEqual([
+    [2, 'someone'],
+    [3, 'PaulSavignano'],
+    [4, 'unknown'],
+  ]);
+  expect(comments?.[1]).toEqual({
+    id: 3,
+    url: journal!.url,
+    author: 'PaulSavignano',
+    createdAt: journal!.createdAt,
+    body: journal!.body,
+  });
+  expect(graphql).toHaveBeenCalledTimes(1);
+  expect('comments' in (await issueView(ctx, 233, { verbose: false }))).toBe(false);
+
+  const input = getAiDeliveryMcpTool('issue_info')!.inputSchema;
+  for (const n of [31, -1])
+    expect(JSON.stringify(input.safeParse({ issueNumber: 233, comments: n }).error)).toContain('0–30');
+  expect(projectToolOutput('issue_info', { body: 'x', comments })).toEqual({ comments });
 });

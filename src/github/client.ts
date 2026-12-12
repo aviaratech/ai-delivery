@@ -45,7 +45,6 @@ export interface GitHubClients {
   rateLimitObservation?: () => RateLimitDiagnostics | undefined;
 }
 
-const authorGitTokens = new WeakMap<GitHubClients, string>();
 const machineClients = new WeakSet<GitHubClients>();
 const machineProtectionAbsence = new WeakMap<
   DeliveryError,
@@ -77,23 +76,9 @@ function sessionSelectors(env: NodeJS.ProcessEnv): string {
   return JSON.stringify(MACHINE_AUTH_ENV_NAMES.map((name) => [name, env[name]]));
 }
 
-/** Pass the selected author token only to the operation that needs Git HTTP auth. */
-export async function withAuthorGitToken<T>(
-  clients: GitHubClients,
-  callback: (token: string) => Promise<T> | T,
-): Promise<T> {
-  const token = clients.role === 'author' ? authorGitTokens.get(clients) : undefined;
-  if (!token) throw new DeliveryError('Git push requires the selected author credential token.');
-  return callback(token);
-}
-
 export type DeliveryPermission = 'read' | 'write';
 
-export function assertDeliveryRolePermissions(input: {
-  additional?: Readonly<Record<string, DeliveryPermission>>;
-  permissions: unknown;
-  role: DeliveryRole;
-}): void {
+export function assertDeliveryRolePermissions(input: { permissions: unknown; role: DeliveryRole }): void {
   if (typeof input.permissions !== 'object' || input.permissions === null || Array.isArray(input.permissions)) {
     throw new DeliveryError(`GitHub App ${input.role} role did not return installation permissions.`);
   }
@@ -102,7 +87,7 @@ export function assertDeliveryRolePermissions(input: {
     input.role === 'author'
       ? { contents: 'write', issues: 'write', organization_projects: 'write', pull_requests: 'write' }
       : { contents: 'read', pull_requests: 'write' };
-  for (const [name, level] of [...Object.entries(required), ...Object.entries(input.additional ?? {})]) {
+  for (const [name, level] of Object.entries(required)) {
     const actual = permissions[name];
     if (actual !== 'admin' && actual !== 'write' && (level === 'write' || actual !== 'read')) {
       throw new DeliveryError(`GitHub App ${input.role} role lacks required ${name}:${level} permission.`);
@@ -117,7 +102,6 @@ export async function createDeliveryGitHubClients(input: {
   identity: string;
   personalAuth?: { enabled: true; token?: string };
   selectedAuthor?: GitHubClients;
-  additionalPermissions?: Readonly<Record<string, DeliveryPermission>>;
   role: DeliveryRole;
   signal?: AbortSignal;
 }): Promise<GitHubClients> {
@@ -238,7 +222,6 @@ export async function createDeliveryGitHubClients(input: {
       throw new DeliveryError(`GitHub ${input.role} role did not receive an App installation token.`);
     }
     assertDeliveryRolePermissions({
-      ...(input.additionalPermissions === undefined ? {} : { additional: input.additionalPermissions }),
       permissions: result.permissions,
       role: input.role,
     });
@@ -586,7 +569,6 @@ function buildClients(
     rateLimitObservation: () => observedRateLimit,
   };
   if (machineSession) machineClients.add(clients);
-  if (role === 'author') authorGitTokens.set(clients, token);
   return clients;
 }
 

@@ -11,6 +11,8 @@ function compact(value: unknown): unknown {
     Object.entries(value).flatMap(([key, item]) => {
       // relatedReadback repeats readback plus the verified changes (#240: 10 closes returned 195 KB).
       if (['body', 'routing', 'conversion', 'bodyTransition', 'relatedReadback'].includes(key)) return [];
+      // issue_info `comments` are what the caller asked for: their bodies stay.
+      if (key === 'comments' && Array.isArray(item)) return [[key, item]];
       // Recovery inputs and diagnostics are actionable data, never presentation copies.
       if (['recovery', 'safeResume', 'warnings', 'failures', 'fields'].includes(key)) return [[key, item]];
       if (key === 'reviewRoute' && typeof item === 'object' && item !== null) {

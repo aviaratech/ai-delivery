@@ -9,7 +9,7 @@ import { test, vi } from 'vitest';
 import type { DeliveryConfig } from './config/deliveryConfig.js';
 import { recordedReassociation, recordedZeroApproval } from './fixtures/recordedGitHubFlows.js';
 import { digestValue } from './delivery/common.js';
-import { createDeliveryGitHubClients, withAuthorGitToken } from './github/client.js';
+import { createDeliveryGitHubClients } from './github/client.js';
 import type { DeliveryContext } from './issue.js';
 import { preflightReviewRoute } from './pr.js';
 import {
@@ -1140,12 +1140,7 @@ test('App client resolves its bot from JWT GET /app and keeps author token scope
     assert.equal(await clients.appActorLogin?.(), 'synthetic-reviewer[bot]');
     assert.equal(clients.effectiveContentsPermission, 'read');
     assert.deepEqual(requests, ['POST /app/installations/202/access_tokens', 'GET /app']);
-    await assert.rejects(
-      withAuthorGitToken(clients, () => undefined),
-      /selected author credential token/u,
-    );
     const author = await createDeliveryGitHubClients({ config, env, identity: 'synthetic-author', role: 'author' });
-    assert.equal(await withAuthorGitToken(author, (token) => token), 'ghs_synthetic_author');
     await assert.rejects(
       createDeliveryGitHubClients({
         config,

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, it, vi } from 'vitest';
 
-import { assertDeliveryRolePermissions, createDeliveryGitHubClients, withAuthorGitToken } from '../github/client.js';
+import { assertDeliveryRolePermissions, createDeliveryGitHubClients } from '../github/client.js';
 import { evaluateCommandIdentityPolicy } from '../github/commandIdentityPolicy.js';
 import { discoverDeliveryRouting } from '../github/discovery.js';
 import { contextFor } from '../dispatch.js';
@@ -300,7 +300,6 @@ describe('portable delivery configuration', () => {
         role: 'author',
       });
       assert.equal(clients.authSource, 'personal');
-      assert.equal(await withAuthorGitToken(clients, (token) => token), 'selected-token');
       assert.deepEqual(await clients.authenticatedAuthor?.(), {
         actorLogin: 'selected-user',
         credentialIdentity: 'user:37',

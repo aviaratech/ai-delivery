@@ -320,7 +320,10 @@ export async function executeTool(
     case 'issue_search':
       return listIssues(context, input as ListIssuesInput);
     case 'issue_info':
-      return issueView(context, requiredNumber(input, 'issueNumber'), { verbose: execution.verbose === true });
+      return issueView(context, requiredNumber(input, 'issueNumber'), {
+        verbose: execution.verbose === true,
+        ...(typeof input.comments === 'number' ? { comments: input.comments } : {}),
+      });
     case 'issue_ready_check':
       return readyCheck(context, requiredNumber(input, 'issueNumber'));
     case 'issue_pr_create': {

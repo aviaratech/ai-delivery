@@ -90,6 +90,7 @@ export function summarizePr(raw: unknown) {
 }
 
 const Comment = z.object({
+  databaseId: z.number(),
   author: z.object({ login: z.string() }).nullable(),
   body: z.string(),
   createdAt: z.string(),
@@ -140,7 +141,7 @@ export const ISSUE_LINKS_QUERY = `query ReadIssueLinks($owner: String!, $repo: S
         repository(owner: $owner, name: $repo) {
           issue(number: $number) {
             id state
-            comments(last: 30) { nodes { author { login } body createdAt url } }
+            comments(last: 30) { nodes { databaseId author { login } body createdAt url } }
             timelineItems(itemTypes: [CROSS_REFERENCED_EVENT], last: 5) { nodes { ... on CrossReferencedEvent {
               source { __typename ... on PullRequest { repository { nameWithOwner } ${PR_FIELDS} } }
             } } }
@@ -167,6 +168,7 @@ export async function readIssueLinks(context: DeliveryContext, issueNumber: numb
     pullRequests,
     latestJournal: latestJournal(data.comments.nodes),
     journals: journals(data.comments.nodes),
+    comments: data.comments.nodes,
   };
 }
 
@@ -178,7 +180,11 @@ async function inOrder<T extends unknown[]>(reads: { [K in keyof T]: Promise<T[K
 }
 
 /** issue_info plus the linked PRs (state, checks, reviews) and the latest journal, in one call. */
-export async function issueView(context: DeliveryContext, issueNumber: number, options: { verbose: boolean }) {
+export async function issueView(
+  context: DeliveryContext,
+  issueNumber: number,
+  options: { verbose: boolean; comments?: number },
+) {
   const [info, links] = await inOrder([
     issueInfo(context, issueNumber, { childDetail: options.verbose, artifacts: true }),
     readIssueLinks(context, issueNumber),
@@ -188,6 +194,17 @@ export async function issueView(context: DeliveryContext, issueNumber: number, o
     pullRequests: links.pullRequests,
     latestJournal: links.latestJournal,
     ...(options.verbose ? { journals: links.journals } : {}),
+    ...(options.comments
+      ? {
+          comments: links.comments.slice(-options.comments).map(({ databaseId: id, url, author, createdAt, body }) => ({
+            id,
+            url,
+            author: author?.login ?? 'unknown',
+            createdAt,
+            body,
+          })),
+        }
+      : {}),
   };
 }
 

@@ -91,11 +91,7 @@ const Tracking = {
   parentIssueNumber: Positive.optional(),
   points: Positive.optional().describe(IssueFields.shape.points.description ?? ''),
   priority: z.string().min(1).optional(),
-  repo: z
-    .string()
-    .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u)
-    .optional()
-    .describe(REPO_HELP),
+  repo: Repo,
   title: z
     .string()
     .trim()
@@ -260,7 +256,21 @@ export const AI_DELIVERY_MCP_TOOLS = [
     commandName: 'info',
     description:
       'Read live GitHub issue metadata, relationships, Project status, linked PRs (state, merge commit, checks, reviews), artifacts and the latest journal in one call. Child counts by default; verbose adds the body, every journal in full, routing and full child progress. Pass the requested owner/name as repo; an explicit repo works outside Git without a checkout. This read does not start or update the issue.',
-    inputSchema: z.strictObject({ issueNumber: Positive, repo: Repo, verbose: Verbose }, { error: acceptedKeysError }),
+    inputSchema: z.strictObject(
+      {
+        issueNumber: Positive,
+        repo: Repo,
+        verbose: Verbose,
+        comments: z
+          .number()
+          .int()
+          .min(0, 'comments must be 0–30.')
+          .max(30, 'comments must be 0–30.')
+          .optional()
+          .describe('Last n comments of any kind (0–30, default 0), oldest first, with id.'),
+      },
+      { error: acceptedKeysError },
+    ),
   },
   {
     name: 'issue_ready_check',
