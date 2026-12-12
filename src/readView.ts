@@ -105,17 +105,6 @@ export function journals(comments: readonly z.infer<typeof Comment>[]) {
     .map(({ author, url, createdAt, body }) => ({ by: author?.login ?? 'unknown', url, createdAt, body }));
 }
 
-/** Every comment of any kind, oldest first, with the id issue REST and gh use. */
-function allComments(comments: readonly z.infer<typeof Comment>[]) {
-  return comments.map(({ databaseId, url, author, createdAt, body }) => ({
-    id: databaseId,
-    url,
-    author: author?.login ?? 'unknown',
-    createdAt,
-    body,
-  }));
-}
-
 /** The newest typed journal comment, reduced to its own `Status: … Next: …` preview line. */
 export function latestJournal(comments: readonly z.infer<typeof Comment>[]) {
   const journal = journals(comments).at(-1);
@@ -179,7 +168,7 @@ export async function readIssueLinks(context: DeliveryContext, issueNumber: numb
     pullRequests,
     latestJournal: latestJournal(data.comments.nodes),
     journals: journals(data.comments.nodes),
-    comments: allComments(data.comments.nodes),
+    comments: data.comments.nodes,
   };
 }
 
@@ -205,7 +194,17 @@ export async function issueView(
     pullRequests: links.pullRequests,
     latestJournal: links.latestJournal,
     ...(options.verbose ? { journals: links.journals } : {}),
-    ...(options.comments ? { comments: links.comments.slice(-options.comments) } : {}),
+    ...(options.comments
+      ? {
+          comments: links.comments.slice(-options.comments).map(({ databaseId: id, url, author, createdAt, body }) => ({
+            id,
+            url,
+            author: author?.login ?? 'unknown',
+            createdAt,
+            body,
+          })),
+        }
+      : {}),
   };
 }
 

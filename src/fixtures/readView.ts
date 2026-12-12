@@ -1,6 +1,6 @@
 /**
  * Public GitHub responses for aviaratech/ai-delivery, recorded on 2026-10-31 through the exact queries in
- * readView.ts (`ISSUE_LINKS_QUERY` for issue 233, `PR_SUMMARY_QUERY` for PR 235). The bodies are unmodified except that PR 235 also carries `mergeCommit` and `mergedAt` from `gh pr view 235` (Nov 8);
+ * readView.ts (`ISSUE_LINKS_QUERY` for issue 233, `PR_SUMMARY_QUERY` for PR 235). The bodies are unmodified except that issue 233's comment carries `databaseId` from the 2026-12-11 live query (the number in its URL) and PR 235 also carries `mergeCommit` and `mergedAt` from `gh pr view 235` (Nov 8);
  * `data` is removed because the GraphQL client already unwraps it. Failing, pending and stale-review cases in
  * readView.test.ts are labeled synthetic edits of these.
  */

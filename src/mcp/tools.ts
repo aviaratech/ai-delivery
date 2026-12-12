@@ -271,9 +271,7 @@ export const AI_DELIVERY_MCP_TOOLS = [
           .min(0, 'comments must be 0–30.')
           .max(30, 'comments must be 0–30.')
           .optional()
-          .describe(
-            'Return the last n comments of any kind (0–30, default 0), oldest first, each with id, url, author, createdAt and body.',
-          ),
+          .describe('Last n comments of any kind (0–30, default 0), oldest first, with id.'),
       },
       { error: acceptedKeysError },
     ),

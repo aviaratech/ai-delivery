@@ -6,6 +6,8 @@ import * as projectDelivery from './github/projectDelivery.js';
 import * as issues from './issue.js';
 import type { DeliveryContext } from './issue.js';
 import * as prs from './pr.js';
+import { getAiDeliveryMcpTool } from './mcp/tools.js';
+import { projectToolOutput } from './toolOutput.js';
 import { issueView, journals, latestJournal, prView, readIssueLinks, readPrSummary, summarizePr } from './readView.js';
 
 const pr235 = recordedPr235Summary.repository.pullRequest;
@@ -226,38 +228,39 @@ test('issue_info verbose adds every journal; the default view has none', async (
   assert.equal('journals' in (await issueView(ctx, 233, { verbose: false })), false);
 });
 
-test('issue_info comments: n returns the last n comments of every kind, oldest first, in one read', async () => {
+test('issue_info comments: n returns the last n of every kind, oldest first, in one read', async () => {
   vi.spyOn(issues, 'issueInfo').mockResolvedValue({ issueNumber: 233 } as Awaited<ReturnType<typeof issues.issueInfo>>);
   const [journal] = recordedIssue233Links.repository.issue.comments.nodes;
-  const node = (databaseId: number, body: string, author: { login: string } | null = { login: 'someone' }) => ({
+  const plain = (databaseId: number, author: { login: string } | null) => ({
     ...journal!,
     databaseId,
     author,
-    body: body === 'journal' ? journal!.body : body,
-    url: `https://example.test/c/${String(databaseId)}`,
+    body: `plain ${String(databaseId)}`,
   });
-  const nodes = [node(1, 'journal'), node(2, 'first plain'), node(3, 'journal'), node(4, 'last plain', null)];
-  const response = {
+  const nodes = [journal!, plain(2, { login: 'someone' }), { ...journal!, databaseId: 3 }, plain(4, null)];
+  const graphql = vi.fn(async () => ({
     repository: { issue: { ...recordedIssue233Links.repository.issue, comments: { nodes } } },
-  };
-  const graphql = vi.fn(async () => response);
+  }));
   const ctx = { ...context(null), clients: { graphql } } as unknown as DeliveryContext;
 
-  const last3 = await issueView(ctx, 233, { verbose: false, comments: 3 });
-  expect(last3.comments?.map(({ id }) => id)).toEqual([2, 3, 4]);
-  expect(last3.comments?.[0]).toEqual({
-    id: 2,
-    url: 'https://example.test/c/2',
-    author: 'someone',
+  const { comments } = await issueView(ctx, 233, { verbose: false, comments: 3 });
+  expect(comments?.map(({ id, author }) => [id, author])).toEqual([
+    [2, 'someone'],
+    [3, 'PaulSavignano'],
+    [4, 'unknown'],
+  ]);
+  expect(comments?.[1]).toEqual({
+    id: 3,
+    url: journal!.url,
+    author: 'PaulSavignano',
     createdAt: journal!.createdAt,
-    body: 'first plain',
+    body: journal!.body,
   });
-  expect(last3.comments?.[1]?.body).toBe(journal!.body);
-  expect(last3.comments?.[2]?.author).toBe('unknown');
   expect(graphql).toHaveBeenCalledTimes(1);
+  expect('comments' in (await issueView(ctx, 233, { verbose: false }))).toBe(false);
 
-  for (const options of [{ verbose: false }, { verbose: false, comments: 0 }]) {
-    expect('comments' in (await issueView(ctx, 233, options))).toBe(false);
-  }
-  expect((await issueView(ctx, 233, { verbose: true, comments: 30 })).comments).toHaveLength(4);
+  const input = getAiDeliveryMcpTool('issue_info')!.inputSchema;
+  for (const n of [31, -1])
+    expect(JSON.stringify(input.safeParse({ issueNumber: 233, comments: n }).error)).toContain('0–30');
+  expect(projectToolOutput('issue_info', { body: 'x', comments })).toEqual({ comments });
 });
