@@ -1549,7 +1549,7 @@ describe('explicit native non-closing reference delivery', () => {
     );
     vi.spyOn(issues, 'loadDeliveryContext').mockImplementation(async (loaded) => ({
       ...(loaded.role === 'reviewer' ? reviewerContext : context),
-      signal: loaded.signal,
+      ...(loaded.signal === undefined ? {} : { signal: loaded.signal }),
     }));
     // Mirrors the retained author guard: another signal means another command.
     vi.spyOn(github, 'createDeliveryGitHubClients').mockImplementation(async (clientInput) => {
