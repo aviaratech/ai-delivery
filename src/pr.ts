@@ -303,6 +303,7 @@ async function nonClosingRoute(context: DeliveryContext, base: string) {
           clients: await githubClients.createDeliveryGitHubClients({
             config: context.config,
             ...(context.credentialEnvironment === undefined ? {} : { env: context.credentialEnvironment }),
+            ...(context.signal === undefined ? {} : { signal: context.signal }),
             identity: context.config.roles.author.identity,
             role: 'author',
           }),
