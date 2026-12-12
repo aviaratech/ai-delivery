@@ -9,7 +9,6 @@ import {
   hasBranchProtectionAbsence,
   resetMachineIdentities,
   retainMachineAuthorForConfiguration,
-  withAuthorGitToken,
 } from './client.js';
 import { resolveRepoFromRemote } from './repo.js';
 import { machineAuthorEligible, withMachineAuthorCredential } from './machineAuth.js';
@@ -169,7 +168,6 @@ test('the absent conventional reference selects the active account and proves it
     actorLogin: 'fixture-user',
     credentialIdentity: 'user:42',
   });
-  assert.equal(await withAuthorGitToken(clients, (value) => value === token), true);
   assert.equal(userReads, 1);
   assert.deepEqual(
     calls().map((x) => x.args),

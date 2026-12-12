@@ -91,11 +91,7 @@ const Tracking = {
   parentIssueNumber: Positive.optional(),
   points: Positive.optional().describe(IssueFields.shape.points.description ?? ''),
   priority: z.string().min(1).optional(),
-  repo: z
-    .string()
-    .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u)
-    .optional()
-    .describe(REPO_HELP),
+  repo: Repo,
   title: z
     .string()
     .trim()
