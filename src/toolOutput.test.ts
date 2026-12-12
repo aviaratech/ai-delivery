@@ -283,3 +283,18 @@ test.each([[], ['--json'], ['--verbose'], ['--json', '--verbose']].map((flags) =
     if (!full) await expect(result.stdout).toMatchFileSnapshot(join(process.cwd(), 'src/fixtures/toolOutput.cli.snap'));
   },
 );
+
+test('issue_info comments keep their bodies in compact output and the input refuses counts outside 0–30', () => {
+  const comments = [
+    { id: 7, url: 'https://example.test/c/7', author: 'someone', createdAt: '2026-12-11T00:00:00Z', body: 'LGTM' },
+  ];
+  const value = { issueNumber: 17, body: 'dropped', comments };
+  expect(projectToolOutput('issue_info', value)).toEqual({ issueNumber: 17, comments });
+  const schema = getAiDeliveryMcpTool('issue_info')!.inputSchema;
+  for (const comments of [0, 30]) expect(schema.safeParse({ issueNumber: 17, comments }).success).toBe(true);
+  for (const comments of [31, -1, 1.5]) {
+    const result = schema.safeParse({ issueNumber: 17, comments });
+    expect(result.success).toBe(false);
+  }
+  expect(JSON.stringify(schema.safeParse({ issueNumber: 17, comments: 31 }).error?.issues)).toContain('0–30');
+});

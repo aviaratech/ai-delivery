@@ -12,6 +12,7 @@ export const recordedIssue233Links = {
       comments: {
         nodes: [
           {
+            databaseId: 6481948952,
             author: {
               login: 'PaulSavignano',
             },
