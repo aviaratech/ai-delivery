@@ -1541,6 +1541,47 @@ describe('explicit native non-closing reference delivery', () => {
     },
   );
 
+  it('submits a non-closing MCP review when the retained machine author was selected with the request signal', async () => {
+    const { context, reviewerContext, state, artifact } = rulesetOnlyFixture();
+    const root = mkdtempSync(join(tmpdir(), 'delivery-nonclosing-signal-'));
+    const selected = new AbortController().signal;
+    vi.spyOn(settings, 'loadDeliverySettings').mockResolvedValue(
+      context.config as unknown as Awaited<ReturnType<typeof settings.loadDeliverySettings>>,
+    );
+    vi.spyOn(issues, 'loadDeliveryContext').mockImplementation(async (loaded) => ({
+      ...(loaded.role === 'reviewer' ? reviewerContext : context),
+      ...(loaded.signal === undefined ? {} : { signal: loaded.signal }),
+    }));
+    // Mirrors the retained author guard: another signal means another command.
+    vi.spyOn(github, 'createDeliveryGitHubClients').mockImplementation(async (clientInput) => {
+      if (clientInput.signal !== selected)
+        throw new DeliveryError(
+          'Machine GitHub session environment changed after repository selection; resolve the command again.',
+        );
+      return context.clients;
+    });
+    try {
+      const reviewed = await executeTool(
+        'issue_pr_review',
+        { repo, ...input, artifact },
+        { repoRoot: root, signal: selected },
+      );
+      assert.equal(state.submissions, 1);
+      assert.equal((reviewed as { headSha: string }).headSha, head);
+      await assert.rejects(
+        executeTool(
+          'issue_pr_review',
+          { repo, ...input, artifact },
+          { repoRoot: root, signal: new AbortController().signal },
+        ),
+        /environment changed after repository selection/u,
+      );
+      assert.equal(state.submissions, 1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   for (const [name, change] of [
     ['generic protection 404', { protectionError: { status: 404, response: { data: { message: 'Not Found' } } } }],
     [

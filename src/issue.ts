@@ -224,6 +224,8 @@ export async function journalIssueStart(context: DeliveryContext, issueNumber: n
 
 export interface DeliveryContext {
   credentialEnvironment?: NodeJS.ProcessEnv;
+  /** The request signal the clients were selected with; later author clients must reuse it. */
+  signal?: AbortSignal;
   readPageLimit?: number;
   clients: GitHubClients;
   reviewerClients?: GitHubClients;
@@ -283,6 +285,7 @@ export async function loadDeliveryContext(input: {
   return {
     clients,
     ...(input.env === undefined ? {} : { credentialEnvironment: input.env }),
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
     config,
     configuration: loaded,
     ...(input.requireWritableProject === false ? {} : { projectConfiguration }),
