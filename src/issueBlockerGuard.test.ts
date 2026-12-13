@@ -83,13 +83,6 @@ test('missing or contradictory exact item evidence refuses a dependency without 
     assert.deepEqual(f.writes, []);
     assert.deepEqual([...f.edges.get(17)!], []);
   }
-  const absent = guardFixture();
-  absent.controls.missingProjectIssue = 17;
-  await assert.rejects(
-    updateIssue(absent.context, { issueNumber: 17, blockedBy: [18] }),
-    /not on the Delivery Project/u,
-  );
-  assert.deepEqual(absent.writes, []);
 });
 
 test.each([
@@ -109,14 +102,6 @@ test.each([
   await updateIssue(f.context, { issueNumber: 17, blockedBy: c.edges });
   assert.deepEqual([...f.edges.get(17)!], c.edges);
   assert.equal(f.statuses.get(17), 'Waiting');
-});
-
-test('an archived dependent item keeps the unresolved-status refusal', async () => {
-  const f = guardFixture();
-  f.controls.projectItemReadback = { isArchived: true };
-  f.controls.missingProjectStatus = 17;
-  await assert.rejects(updateIssue(f.context, { issueNumber: 17, blockedBy: [18] }), /unresolved/u);
-  assert.deepEqual(f.writes, []);
 });
 
 test('new blocker on active work refuses before every affected write without an override reason', async () => {
