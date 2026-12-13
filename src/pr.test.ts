@@ -631,7 +631,7 @@ describe('remote GitHub lifecycle', () => {
     await assert.rejects(publishPr(context, { issueNumber: 17, dryRun: true }), /conflict/u);
   });
   describe('a moneyPath issue without an Owner OK link', () => {
-    const link = 'https://github.com/aviaratech/operating-model/issues/16#issuecomment-7401711854';
+    const link = 'https://github.com/example/ops/issues/16#issuecomment-7401711854';
     function moneyPathContext(ownerOk?: string[]) {
       const { context } = fixture();
       const issue = IssueFields.parse({ ...builderReady(), moneyPath: true, ownerOk });
@@ -648,7 +648,7 @@ describe('remote GitHub lifecycle', () => {
       return context;
     }
     it('refuses a ready PR, dry run included, before any repository, PR or GraphQL call', async () => {
-      for (const ownerOk of [undefined, ['Paul said yes']])
+      for (const ownerOk of [undefined, ['the owner said yes']])
         for (const dryRun of [false, true]) {
           const context = moneyPathContext(ownerOk);
           const touched: string[] = [];

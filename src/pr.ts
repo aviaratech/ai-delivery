@@ -1732,7 +1732,7 @@ export async function publishPr(
       pr = verified;
       await preserveIssue();
     } else if (
-      // GitHub lists a new PR's closing link a few seconds after creation (aviaratech/ai#3780).
+      // GitHub lists a new PR's closing link a few seconds after creation (ai#3780).
       (await verifyPrIssueAssociation(context, pr.number, input.issueNumber, undefined, false, undefined, undefined, {
         allowMissing: created,
       })) === 0

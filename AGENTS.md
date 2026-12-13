@@ -11,7 +11,7 @@ Engineering charter) applies. This file sets this repo's limits.
   receipts, provenance chains, grants or custody records of its own, and it
   doesn't re-prove what GitHub enforces (required checks, review counts,
   branch rules).
-- **Not an authority.** Authority comes from Paul and the host's permission
+- **Not an authority.** Authority comes from the owner and the host's permission
   system. Don't add flags, receipts or checks that try to prove who allowed
   an action.
 - **Not a recovery engine.** If a call fails or times out, read the current
@@ -30,7 +30,7 @@ Engineering charter) applies. This file sets this repo's limits.
 | CONTRIBUTING | 300 words | 2,675 |
 
 Until the code is back under budget, each PR must remove at least as much
-non-test code as it adds. The exceptions are a bug fix and a feature Paul
+non-test code as it adds. The exceptions are a bug fix and a feature the owner
 asked for by name.
 
 ## How to change it
@@ -42,9 +42,9 @@ asked for by name.
 - Test commands against recorded GitHub responses. Don't test internal
   plumbing or the wording of docs.
 - An error is one sentence: what failed and what to do.
-- `aviaratech/ai` pins no ai-delivery version; hosts run the installed plugin. An ai-facing change reaches agents only after a release and each host's upgrade and restart (README "Upgrade a host"). Every host upgrade also runs `PATH=$HOME/.nvm/versions/node/v26.2.0/bin:$PATH npm install -g @aviaratech/ai-delivery@<version>`, so the CLI on PATH (which reviewers and the plugin update run) matches the plugin; `which -a ai-delivery` must list one copy.
+- A consuming repo pins no ai-delivery version; hosts run the installed plugin. An ai-facing change reaches agents only after a release and each host's upgrade and restart (README "Upgrade a host"). Every host upgrade also runs `PATH=$HOME/.nvm/versions/node/v26.2.0/bin:$PATH npm install -g @aviaratech/ai-delivery@<version>`, so the CLI on PATH (which reviewers and the plugin update run) matches the plugin; `which -a ai-delivery` must list one copy.
 
-## Stop and ask Paul
+## Stop and ask the owner
 
 - Before adding a command, MCP tool or config field.
 - Before changing how reviews or merges are authorized.

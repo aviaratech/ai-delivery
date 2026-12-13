@@ -225,7 +225,7 @@ const DESIGN_TITLE = /^design:\s*\S/iu;
 const START_ORDER =
   /\b(?:starts?\s+(?:only\s+)?(?:after|once|when|until|on or after)|(?:don['’]?t|do not|never)\s+start|no\s+(?:start|build)\s+(?:until|before))\b/iu;
 
-/** A "Design: <build ticket>" issue writes no code; Paul, Dec 4 (operating-model#36). */
+/** A "Design: <build ticket>" issue writes no code, so it may block active work without an override (om#36). */
 export function isDesignTitle(title: string): boolean {
   return DESIGN_TITLE.test(title);
 }
@@ -358,7 +358,7 @@ export function droppedArrayItems(before: DraftIssueData, after: DraftIssueData)
   });
 }
 
-/** Rules the Ready write gate refuses (create and draft-to-Ready); every other path only warns. Paul, Nov 26 (ai#5835, ai#5838). */
+/** Rules the Ready write gate refuses (create and draft-to-Ready); every other path only warns (ai#5835, ai#5838). */
 function readyWriteRules(issue: DraftIssueData): IssueDiagnostic[] {
   if (issue.draft) return [];
   const results: IssueDiagnostic[] = [];
