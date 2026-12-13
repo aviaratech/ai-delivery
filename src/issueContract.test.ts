@@ -670,7 +670,7 @@ test('Prior work round-trips after Extends', () => {
 });
 
 test('a moneyPath ticket is Ready without an Owner OK but warns until an https link is set, which round-trips', () => {
-  const link = 'https://github.com/aviaratech/operating-model/issues/16#issuecomment-7401711854';
+  const link = 'https://github.com/example/ops/issues/16#issuecomment-7401711854';
   const ownerOkWarnings = (value: object) =>
     issueWarnings(IssueFields.parse({ ...builderReady(), ...value })).filter((w) => w.code === 'ownerOk');
   const moneyPath = { ...builderReady(), moneyPath: true };
@@ -678,7 +678,7 @@ test('a moneyPath ticket is Ready without an Owner OK but warns until an https l
   assert.deepEqual(validateIssue(moneyPath).failures, []);
   assert.deepEqual(ownerOkWarnings({ moneyPath: true, ownerOk: [link] }), []);
   assert.deepEqual(ownerOkWarnings({}), []);
-  for (const ownerOk of [undefined, ['Paul said yes']])
+  for (const ownerOk of [undefined, ['the owner said yes']])
     assert.deepEqual(
       ownerOkWarnings({ moneyPath: true, ownerOk }).map((w) => w.fixHint),
       ["Link the owner's comment that OKs this ticket's live-effect line in ownerOk before its PR is marked ready."],
@@ -756,7 +756,7 @@ test('a fence that sets start order warns fences.start-order once, on drafts too
     count({
       ...validIssue(),
       draft: true,
-      fences: ["Money path: no build until Paul's Owner OK passes a fresh check."],
+      fences: ["Money path: no build until the owner's OK passes a fresh check."],
     }),
     1,
   );

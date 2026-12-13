@@ -176,7 +176,7 @@ export async function prepareBlockerGuard(
     for (const blocker of new Set(intent.blockers)) {
       if (blocker === intent.dependent) throw new DeliveryError('An issue cannot block itself.');
       const { nodeId: blockerNodeId, design } = await endpoint(context, blocker);
-      // A Design ticket writes no code, so it may block an active issue without an override (Paul, Dec 4).
+      // A Design ticket writes no code, so it may block an active issue without an override.
       if (!design && !existing.blockers.some((value) => value.number === blocker))
         candidates.push({ issueNumber: intent.dependent, issueNodeId: id, blocker, blockerNodeId });
     }

@@ -50,7 +50,7 @@ test('a cut status or next-step preview ends on a whole word and an ellipsis (ai
       nextStep,
       nextDate: '2026-11-09',
       keyNumbers: [],
-      evidence: ['https://github.com/aviaratech/ai/issues/3550#issuecomment-6502461445'],
+      evidence: ['https://github.com/example/repo/issues/3550#issuecomment-6502461445'],
     }).split('\n')[0];
   assert.equal(
     first(

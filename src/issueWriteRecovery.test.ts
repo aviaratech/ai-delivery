@@ -276,7 +276,7 @@ for (const mode of ['partial', 'epic'] as const) {
   });
 }
 
-// Nov 1 2026 (#277): aviaratech/ai has about 3,900 issues and PRs, so the retry search never reached a short page.
+// Nov 1 2026 (#277): a large repository has about 3,900 issues and PRs, so the retry search never reached a short page.
 test('MCP create with a fresh opId on a busy repository creates, and a same-opId retry reuses it', async ({
   signal,
 }) => {

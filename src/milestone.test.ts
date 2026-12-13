@@ -23,7 +23,7 @@ function fakeRepository(initial: FakeMilestone[] = [], options: { dropDueDate?: 
       const milestone: FakeMilestone = {
         description: input.description ?? null,
         due_on: options.dropDueDate === true ? null : (input.due_on ?? null),
-        html_url: `https://github.com/aviaratech/ai/milestone/${milestones.length + 1}`,
+        html_url: `https://github.com/example/repo/milestone/${milestones.length + 1}`,
         number: milestones.length + 1,
         state: 'open',
         title: input.title,
@@ -58,7 +58,7 @@ test('milestone_create makes a milestone with a due date and description and rea
     number: 1,
     state: 'open',
     title: 'R12',
-    url: 'https://github.com/aviaratech/ai/milestone/1',
+    url: 'https://github.com/example/repo/milestone/1',
   });
   assert.equal(repository.created[0]!.due_on, '2026-11-27T12:00:00Z');
 });

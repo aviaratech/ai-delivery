@@ -91,7 +91,7 @@ test('the latest typed journal wins over later plain comments', () => {
     url: 'https://example.test/c/2',
   };
   assert.deepEqual(latestJournal([journal!, plain]), {
-    by: 'PaulSavignano',
+    by: 'example-user',
     url: journal!.url,
     createdAt: journal!.createdAt,
     preview: 'Work started on Lead typed journal comments with status and next step.',
@@ -195,7 +195,7 @@ test('journals lists every typed journal oldest first with its full body', () =>
   };
   assert.deepEqual(journals([recorded!, plain, later]), [
     {
-      by: 'PaulSavignano',
+      by: 'example-user',
       url: recorded!.url,
       createdAt: recorded!.createdAt,
       body: recorded!.body,
@@ -219,7 +219,7 @@ test('issue_info verbose adds every journal; the default view has none', async (
   const verbose = await issueView(ctx, 233, { verbose: true });
   assert.deepEqual(verbose.journals, [
     {
-      by: 'PaulSavignano',
+      by: 'example-user',
       url: recorded!.url,
       createdAt: recorded!.createdAt,
       body: recorded!.body,
@@ -246,13 +246,13 @@ test('issue_info comments: n returns the last n of every kind, oldest first, in 
   const { comments } = await issueView(ctx, 233, { verbose: false, comments: 3 });
   expect(comments?.map(({ id, author }) => [id, author])).toEqual([
     [2, 'someone'],
-    [3, 'PaulSavignano'],
+    [3, 'example-user'],
     [4, 'unknown'],
   ]);
   expect(comments?.[1]).toEqual({
     id: 3,
     url: journal!.url,
-    author: 'PaulSavignano',
+    author: 'example-user',
     createdAt: journal!.createdAt,
     body: journal!.body,
   });
