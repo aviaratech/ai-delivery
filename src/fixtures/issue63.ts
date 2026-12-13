@@ -198,6 +198,9 @@ export function issue63Fixture() {
           return {
             repository: {
               issue: {
+                id: `ISSUE${String(v.number)}`,
+                number: Number(v.number),
+                repository: { nameWithOwner: 'example/widget' },
                 parent: null,
                 blockedBy: {
                   nodes: [...(edges.get(Number(v.number)) ?? [])].map((n) => ({
@@ -236,6 +239,11 @@ export function issue63Fixture() {
                       },
               })),
           );
+        if (query.includes('AddProjectDeliveryItem')) {
+          controls.missingProjectIssue = undefined;
+          writes.push('item');
+          return { addProjectV2ItemById: { item: { id: `ITEM${(v.contentId as string).replace('ISSUE', '')}` } } };
+        }
         if (query.includes('UpdateProjectDeliveryStatus')) {
           const n = Number(String(v.itemId).replace('ITEM', ''));
           statuses.set(n, v.optionId === 'ACTIVE' ? 'Active' : v.optionId === 'BLOCKED' ? 'Waiting' : 'Queued');

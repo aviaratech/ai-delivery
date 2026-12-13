@@ -45,6 +45,7 @@ function batchFixture() {
     parentRepository: 'example/widget',
     parentNodeId: '',
     archived: false,
+    missingItem: 0,
     archiveAfterWrite: false,
     loseProjectAck: false,
     projectUnavailableAfterDependency: false,
@@ -301,7 +302,7 @@ function batchFixture() {
           return issueProjectItemsResponse(
             variables,
             [...rows.keys()]
-              .filter((n) => `ISSUE${n}` === variables.issueNodeId)
+              .filter((n) => `ISSUE${n}` === variables.issueNodeId && n !== controls.missingItem)
               .map((n) => ({
                 id: `ITEM${n}`,
                 isArchived: controls.archived,
@@ -460,6 +461,18 @@ test('correctable local batch refusals retain distinct bounded reasons', async (
   assert.match(result.results[1]!.reason!, /labels.*selected repository/u);
   assert.match(result.results[2]!.reason!, /overrideReason/u);
   assert.equal(JSON.stringify(result).includes('unknown-label-private-content'), false);
+  assert.deepEqual(f.writes, []);
+});
+
+test('a blocker on an issue off the Project reports the public fix without writes', async () => {
+  const f = batchFixture();
+  f.controls.missingItem = 4;
+  const result = await runBatch({ items: [{ issueNumber: 4, blockedBy: [2] }] });
+  assert.equal(result.results[0]!.status, 'failed');
+  assert.equal(
+    result.results[0]!.reason,
+    'An issue is not on the delivery Project, so no blocker was added; add it with issue_update and projectStatus Blocked if it has open blockers, else Todo, then send the blockers again.',
+  );
   assert.deepEqual(f.writes, []);
 });
 
