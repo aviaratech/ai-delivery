@@ -385,7 +385,7 @@ test('MCP content writes without a full rewrite refuse a hand-edited canonical b
   finishedBodies[2]!.edit(f.native, f.ready);
   const api = await caller('MCP');
   try {
-    for (const patch of [{ title: 'Rename the hand-edited issue' }, { points: 3 }])
+    for (const patch of [{ title: 'Rename the hand-edited issue' }, { points: 3 }, { title: 'Rename', draft: true }])
       await assert.rejects(api.call('issue_update', { issueNumber: 17, ...patch }), (error: Error) => {
         assert.match(error.message, /body\.canonical/u);
         assert.ok(error.message.includes(REPAIR));

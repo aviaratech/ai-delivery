@@ -1601,7 +1601,9 @@ function rebuildableWrite(input: UpdateIssueInput, current: IssueInfo): ReturnTy
         return value === undefined ? [] : [[key, value]];
       }),
     );
-    if (validateIssue(fields, fields.draft !== true).failures.length) throw error;
+    // A Draft's content fields default to empty, so a rebuild must still be sent all four.
+    const sent = ['problem', 'outcome', 'acceptanceCriteria', 'outOfScope'].every((key) => fields[key] !== undefined);
+    if (!sent || validateIssue(fields, fields.draft !== true).failures.length) throw error;
     const prepared = prepareIssueWrite(full, undefined);
     // The builder-ready fields can only be lost when the old body's data comment still carried them.
     const carried = oldDataKeys(current.body);
