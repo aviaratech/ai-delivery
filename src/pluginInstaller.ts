@@ -616,21 +616,23 @@ function claudePreservingUpdateRefusal(nativeVersion: string, scope: string, pri
     const major3 = /^([3-9]|\d{2,})\.\d+\.\d+ \(Claude Code\)$/u.test(nativeVersion);
     throw new Error(
       major3
-        ? `Claude Code ${nativeVersion} is a newer major than the qualified 2.x; ${unchanged}. Wait for a release that qualifies it.`
-        : `\`claude --version\` printed "${nativeVersion}", not "2.<minor>.<patch> (Claude Code)", so no Claude Code 2.x at least 2.1.296 was found; ${unchanged}. Put a supported claude first on PATH.`,
+        ? `Claude Code ${nativeVersion} is a newer major than the qualified 2.x, so wait for a release that qualifies it; ${unchanged}.`
+        : `\`claude --version\` printed "${nativeVersion}", not "2.<minor>.<patch> (Claude Code)", so put a Claude Code 2.1.296 or newer first on PATH; ${unchanged}.`,
     );
   }
   const minor = Number(found[1]),
     patch = Number(found[2]);
   if (minor < CLAUDE_FLOOR.minor || (minor === CLAUDE_FLOOR.minor && patch < CLAUDE_FLOOR.patch))
     throw new Error(
-      `Claude Code ${nativeVersion} is older than the 2.1.296 floor for preserving updates; ${unchanged}. Update Claude Code to 2.1.296 or newer.`,
+      `Claude Code ${nativeVersion} is older than the 2.1.296 floor for preserving updates, so update Claude Code to 2.1.296 or newer; ${unchanged}.`,
     );
   if (scope !== 'user')
-    throw new Error(`Claude preserving updates need user scope, found ${scope}; ${unchanged}. Rerun with user scope.`);
+    throw new Error(
+      `Claude preserving updates need user scope but found ${scope}, so rerun with user scope; ${unchanged}.`,
+    );
   if (!STABLE_VERSION.test(prior) || !STABLE_VERSION.test(version))
     throw new Error(
-      `Claude preserving updates need stable x.y.z versions, found ${prior} to ${version}; ${unchanged}. Choose a stable release.`,
+      `Claude preserving updates need stable x.y.z versions but found ${prior} to ${version}, so choose a stable release; ${unchanged}.`,
     );
   const older = version
     .split('.')
@@ -639,11 +641,11 @@ function claudePreservingUpdateRefusal(nativeVersion: string, scope: string, pri
     .find((part) => part !== 0n);
   if (older !== undefined && older < 0n)
     throw new Error(
-      `Claude version ${version} is older than the installed ${prior}, and Claude downgrades are unsupported; ${unchanged}. Choose ${prior} or newer.`,
+      `Claude version ${version} is older than the installed ${prior} and downgrades are unsupported, so choose ${prior} or newer; ${unchanged}.`,
     );
 }
 
-/** User settings parsed, minus the plugin's own two entries; an unparseable file compares as its text. */
+/** User settings parsed, minus the plugin's own two entries; an unparseable file compares as its text, an absent or empty one as null. */
 function claudeSettingsView(path: string, selector: string, marketplace: string): unknown {
   if (!existsSync(path)) return null;
   const text = readFileSync(path, 'utf8');
@@ -666,7 +668,7 @@ function claudeSettingsView(path: string, selector: string, marketplace: string)
     if (Object.keys(rest).length === 0) delete view[key];
     else view[key] = rest;
   }
-  return view;
+  return Object.keys(view).length === 0 ? null : view;
 }
 function targetFor(input: Input) {
   const projectRoot = realpathSync(resolve(input.repoRoot));
@@ -1569,6 +1571,14 @@ export async function managePlugin(value: unknown): Promise<PluginResult> {
             throw new Error('Selected target has an incompatible managed catalog.');
           reuseSelection = current.version === version;
         }
+        // A copy of the user settings taken before any catalog or native change; a resume keeps it once the native update may have run.
+        const guardSettings = input.host === 'claude-code' && Boolean(prior && version);
+        const settingsPath = join(target.nativeHome, 'settings.json');
+        const settingsBackup = join(target.directory, 'settings-before-update.json');
+        if (guardSettings && (!resuming || current?.version === prior)) {
+          rmSync(settingsBackup, { force: true });
+          if (existsSync(settingsPath)) writeFileSync(settingsBackup, readFileSync(settingsPath), { mode: 0o600 });
+        }
         let observedRoot: string | undefined;
         if (current)
           observedRoot = selectedRoot(
@@ -1608,31 +1618,24 @@ export async function managePlugin(value: unknown): Promise<PluginResult> {
           ? (current?.installedPath ?? observedRoot ?? state.installedPath)
           : state.installedPath;
         if (version && !reuseSelection) {
-          const settingsPath = join(target.nativeHome, 'settings.json');
-          const settingsBackup = join(target.directory, 'settings-before-update.json');
-          const settingsBefore =
-            input.host === 'claude-code' && prior
-              ? claudeSettingsView(settingsPath, selector, target.marketplace)
-              : undefined;
-          if (settingsBefore !== undefined) {
-            rmSync(settingsBackup, { force: true });
-            if (existsSync(settingsPath)) writeFileSync(settingsBackup, readFileSync(settingsPath), { mode: 0o600 });
-          }
           const installed = await native(installArgs);
-          if (
-            settingsBefore !== undefined &&
-            !isDeepStrictEqual(settingsBefore, claudeSettingsView(settingsPath, selector, target.marketplace))
-          )
-            throw new Error(
-              `Claude user settings changed beyond the plugin's own entries during the update; ${
-                existsSync(settingsBackup)
-                  ? `restore ${settingsPath} from ${settingsBackup}`
-                  : `remove the entries the update added to ${settingsPath} (it did not exist before)`
-              }, then rerun the update. The update stays pending.`,
-            );
           if (input.host === 'codex')
             installedPath = z.object({ installedPath: z.string() }).parse(JSON.parse(installed)).installedPath;
         }
+        if (
+          guardSettings &&
+          !isDeepStrictEqual(
+            claudeSettingsView(settingsBackup, selector, target.marketplace),
+            claudeSettingsView(settingsPath, selector, target.marketplace),
+          )
+        )
+          throw new Error(
+            `Claude user settings changed beyond the plugin's own entries during the update, so ${
+              existsSync(settingsBackup)
+                ? `restore ${settingsPath} from ${settingsBackup}`
+                : `remove the entries the update added to ${settingsPath} (it did not exist before)`
+            } and rerun the update, which stays pending.`,
+          );
         const after = await inventory(input, target, controller.signal, publish);
         if (!registration(input, target, after) && version)
           throw new Error('Native marketplace registration is missing.');
@@ -1648,6 +1651,7 @@ export async function managePlugin(value: unknown): Promise<PluginResult> {
         state.installedPath = version ? (readback?.installedPath ?? installedPath) : null;
         delete state.pending;
         persist();
+        if (guardSettings) rmSync(settingsBackup, { force: true });
         result.version = version;
         result.changed = prior !== version;
         result.installed = version !== null;
