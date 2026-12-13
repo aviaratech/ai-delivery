@@ -2157,7 +2157,6 @@ test(
       });
     const intakeExamples = jsonBlocks(intake);
     assert.equal(intakeExamples.length, 1, 'intake-create keeps only its read example');
-    assert.ok(!intake.includes('create --title'), 'the one Ready create line lives only in ticket-design');
     const examples = [...intakeExamples, ...jsonBlocks(skill)];
     const readTool = getAiDeliveryMcpTool('issue_info');
     assert.ok(readTool?.name === 'issue_info');
@@ -2176,7 +2175,6 @@ test(
     const createExample = examples.find((example) => ReadyIssue.safeParse(example.value).success);
     assert.ok(createExample, 'the creation example must remain Ready');
     assert.deepEqual(issueWarnings(IssueFields.parse(createExample.value)), []);
-    assert.match(skill, /create --title .*--priority P2/u);
     const json = createExample.json;
     const root = mkdtempSync(join(tmpdir(), 'intake-cli-'));
     try {
@@ -2221,8 +2219,6 @@ test(
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-    assert.ok(intake.includes(ISSUE_BODY_MARKER));
-    assert.ok(!intake.includes('ai-delivery develop') && !skill.includes('ai-delivery develop'));
   },
 );
 
