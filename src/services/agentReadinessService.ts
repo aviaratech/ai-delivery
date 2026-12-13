@@ -3,6 +3,7 @@ import {
   parseIssueBody,
   validateIssue,
   issueWarnings,
+  readyWriteFailures,
   IssueValidationError,
   type IssueDiagnostic,
 } from '../issueContract.js';
@@ -40,6 +41,10 @@ export function evaluateAgentReadiness(input: {
       add('deferred', 'defer', 'Issue is deferred; explicitly undefer it before starting work.');
     epic = parsed.issue.epic === true;
     failures.push(...result.failures);
+    if (parsed.issue.draft && !parsed.legacy) {
+      const seen = new Set(failures.map(({ code, field }) => `${code}|${field}`));
+      failures.push(...readyWriteFailures(parsed.issue).filter(({ code, field }) => !seen.has(`${code}|${field}`)));
+    }
     warnings = issueWarnings(parsed.issue);
     if (!parsed.legacy && input.points !== undefined && parsed.issue.points !== input.points)
       add('points.sync', 'points', 'Reconcile canonical Points with the live native Points field.');
