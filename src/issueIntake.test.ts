@@ -1662,6 +1662,57 @@ test('a Ready update that adds a local path is refused; cited paths warn and par
   assert.match(f.live.body, /\*\*State:\*\* Draft/u);
 });
 
+const LOCAL = '.local/operator/study.mjs';
+const localPathFailure = (field: string) => (error: unknown) =>
+  error instanceof IssueValidationError &&
+  error.failures.map((failure) => `${failure.code} ${failure.field}`).join() === `local-path ${field}`;
+
+test('overrideReason waives local-path on surface paths only, at draft-to-Ready and on a Ready update', async () => {
+  const f = fixture();
+  const surface = [{ path: LOCAL, change: 'add' as const }];
+  f.live.body = renderIssueBody({ ...ready(), draft: true, surface });
+  const writes = f.writes.length;
+  await assert.rejects(
+    updateIssue(f.context, { issueNumber: 17, draft: false }),
+    (error: unknown) =>
+      localPathFailure('surface.0.path')(error) &&
+      (error as IssueValidationError).failures[0]!.fixHint.endsWith(
+        'or pass overrideReason if this local path is ruled in scope.',
+      ),
+  );
+  assert.equal(f.writes.length, writes);
+  f.live.body = renderIssueBody({ ...ready(), draft: true, surface, proof: [`node ${LOCAL}`] });
+  await assert.rejects(
+    updateIssue(f.context, { issueNumber: 17, draft: false, overrideReason: 'Director ruled' }),
+    localPathFailure('proof.0'),
+  );
+  assert.equal(f.writes.length, writes);
+  f.live.body = renderIssueBody({ ...ready(), draft: true, surface });
+  await updateIssue(f.context, { issueNumber: 17, draft: false, overrideReason: 'Director ruled' });
+  assert.match(f.live.body, /\*\*State:\*\* Ready/u);
+  const more = [...surface, { path: '.local/operator/other.mjs', change: 'add' as const }];
+  await assert.rejects(updateIssue(f.context, { issueNumber: 17, surface: more }), localPathFailure('surface.1.path'));
+  await updateIssue(f.context, { issueNumber: 17, surface: more, overrideReason: 'Director ruled' });
+  assert.match(f.live.body, /other\.mjs/u);
+});
+
+test('a Draft whose legacy body quotes a local path moves to Ready; a local path in extends still refuses', async () => {
+  for (const retainLegacyBody of [false, true]) {
+    const f = fixture();
+    f.live.body = renderIssueBody({
+      ...ready(),
+      draft: true,
+      legacyBody: `Old report cites ${LOCAL}`,
+      retainLegacyBody,
+    });
+    await updateIssue(f.context, { issueNumber: 17, draft: false });
+    assert.match(f.live.body, /\*\*State:\*\* Ready/u);
+  }
+  const f = fixture();
+  f.live.body = renderIssueBody({ ...ready(), draft: true, legacyBody: `Old report cites ${LOCAL}`, extends: [LOCAL] });
+  await assert.rejects(updateIssue(f.context, { issueNumber: 17, draft: false }), localPathFailure('extends.0'));
+});
+
 test('an update that drops a current array item is refused and writes nothing; overrideReason removes it', async () => {
   const f = fixture();
   const decisions = ['Keep rule A.', 'Size 1; limits unchanged.'];
