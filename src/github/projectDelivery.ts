@@ -49,7 +49,7 @@ interface ProjectDeliveryInput {
   settings?: ProjectDeliverySettings;
 }
 
-interface ProjectDeliveryItem {
+export interface ProjectDeliveryItem {
   archived: boolean;
   contentId: string;
   id: string;
@@ -514,7 +514,7 @@ function assertWritableConfiguration(configuration: ProjectDeliveryConfiguration
 }
 
 /** Reads the issue's own Project items (one request) instead of paging the whole board. */
-async function findIssueProjectItem(
+export async function findIssueProjectItem(
   input: ProjectDeliveryInput & { configuration: ProjectDeliveryConfiguration },
 ): Promise<null | ProjectDeliveryItem> {
   const response: unknown = await input.graphql(

@@ -85,8 +85,38 @@ test('missing or contradictory exact item evidence refuses a dependency without 
   }
   const absent = guardFixture();
   absent.controls.missingProjectIssue = 17;
-  await assert.rejects(updateIssue(absent.context, { issueNumber: 17, blockedBy: [18] }), /unresolved/u);
+  await assert.rejects(
+    updateIssue(absent.context, { issueNumber: 17, blockedBy: [18] }),
+    /not on the Delivery Project/u,
+  );
   assert.deepEqual(absent.writes, []);
+});
+
+test.each([
+  { open: false, status: 'Todo' as const, edges: [18] },
+  { open: true, status: 'Blocked' as const, edges: [19, 18] },
+])('a dependent off the Project is refused naming $status, then the same blocker succeeds', async (c) => {
+  const f = guardFixture();
+  f.controls.missingProjectIssue = 17;
+  if (c.open) f.edges.get(17)!.add(19);
+  const named = new RegExp(`Issue #17 is not on the Delivery Project.*projectStatus ${c.status}, then send`, 'u');
+  await assert.rejects(updateIssue(f.context, { issueNumber: 17, blockedBy: [18] }), named);
+  assert.deepEqual(f.writes, []);
+  await updateIssue(f.context, {
+    issueNumber: 17,
+    projectStatus: { status: c.status, reason: 'Add the missing item.' },
+  });
+  await updateIssue(f.context, { issueNumber: 17, blockedBy: c.edges });
+  assert.deepEqual([...f.edges.get(17)!], c.edges);
+  assert.equal(f.statuses.get(17), 'Waiting');
+});
+
+test('an archived dependent item keeps the unresolved-status refusal', async () => {
+  const f = guardFixture();
+  f.controls.projectItemReadback = { isArchived: true };
+  f.controls.missingProjectStatus = 17;
+  await assert.rejects(updateIssue(f.context, { issueNumber: 17, blockedBy: [18] }), /unresolved/u);
+  assert.deepEqual(f.writes, []);
 });
 
 test('new blocker on active work refuses before every affected write without an override reason', async () => {

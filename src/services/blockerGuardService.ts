@@ -3,6 +3,7 @@ import type { DeliveryContext } from '../issue.js';
 import { DeliveryError } from '../errors.js';
 import { digestValue } from '../delivery/common.js';
 import {
+  findIssueProjectItem,
   getIssueProjectStatus,
   getProjectDeliveryConfiguration,
   projectSettingsFromDeliveryConfig,
@@ -65,10 +66,29 @@ export async function prepareBlockerGuard(
       configuration,
       maxPages: 20,
     });
-    if (status === null)
+    if (status === null) {
+      const item = await findIssueProjectItem({
+        graphql: context.clients.graphql,
+        issueNodeId: id,
+        org: context.config.native.organization,
+        configuration,
+      });
+      if (item === null) {
+        const open = (
+          await getNativeBlockerRelationships({
+            graphql: context.clients.graphql,
+            repo: context.repo,
+            issueNumber: number,
+          })
+        ).blockers.some((value) => value.state === 'OPEN');
+        throw new DeliveryError(
+          `Issue #${number} is not on the ${configuration.title} Project, so no blocker was added; add it with issue_update for #${number} and projectStatus ${open ? 'Blocked' : 'Todo'}, then send the blockers again.`,
+        );
+      }
       throw new DeliveryError(
         `Project status for dependent #${number} is unresolved; dependency additions were refused.`,
       );
+    }
     return status.status;
   };
   const requireReason = (number: number) => {

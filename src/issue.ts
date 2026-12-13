@@ -2597,6 +2597,12 @@ function localBatchFailureReason(error: unknown): string | undefined {
     return 'Adding a blocker to an active issue requires overrideReason.';
   if (/^Project status for dependent #\d+ is unresolved; dependency additions were refused\.$/u.test(message))
     return 'Project status for a dependent is unresolved; dependency additions were refused.';
+  if (
+    /^Issue #\d+ is not on the .+ Project, so no blocker was added; add it with issue_update for #\d+ and projectStatus (Blocked|Todo), then send the blockers again\.$/u.test(
+      message,
+    )
+  )
+    return 'An issue is not on the delivery Project, so no blocker was added; add it with issue_update and projectStatus Blocked if it has open blockers, else Todo, then send the blockers again.';
   if (message.startsWith('Complete dependency history is required for an active blocker override: '))
     return 'Complete dependency history is required for an active blocker override.';
   if (/^Issue #\d+ content or metadata may have changed, but dependency tracking did not complete: /u.test(message))
