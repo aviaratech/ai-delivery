@@ -101,7 +101,7 @@ The contract is `ai-delivery.mcp@2`; [tool schemas](src/mcp/tools.ts) and CLI `-
 
 ## Upgrade a host
 
-Choose an explicitly qualified version; the historical **0.3.35** example was checked on **2026-10-22**, not a promise of today's latest. Preserving updates qualify Claude Code **2.1.296** and Codex CLI **0.162.1** only. Claude downgrades remain unqualified; Codex rollback selects its recorded previous version.
+Choose an explicitly qualified version; the historical **0.3.35** example was checked on **2026-10-22**, not a promise of today's latest. Preserving updates need Claude Code **2.1.296 or newer** (major 2; older, unparseable or major 3 refuses, naming the version found) and Codex CLI **0.162.1** only. After the native update the user settings must equal their earlier state apart from the plugin's own `enabledPlugins` and `extraKnownMarketplaces` entries, else the update fails with a restore step. Claude downgrades remain unqualified; Codex rollback selects its recorded previous version.
 
 Installed metadata, separate doctor startup and the active conversation's loaded MCP version are distinct. Record unexposed loaded versions as unverified. Follow the host's activation guidance and preserve active jobs before an operator-approved restart. Windows command credential sources and protected-file permission equivalence remain unqualified.
 

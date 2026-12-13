@@ -876,7 +876,7 @@ test.each(['update', 'install', 'rollback'])(
     const before = paths.map((path) => readFileSync(path));
     await assert.rejects(
       managePlugin({ ...input(), host: 'claude-code', action, version: action === 'rollback' ? undefined : '0.3.22' }),
-      /preserv.*unqualified/iu,
+      /2\.1\.295 \(Claude Code\).*2\.1\.296/iu,
     );
     assert.deepEqual(
       paths.map((path) => readFileSync(path)),
@@ -904,11 +904,18 @@ function claudeReplacementFixture() {
   };
   writeFileSync(settings, JSON.stringify(preferences), { mode: 0o600 });
   const before = readFileSync(settings);
-  const native = { selected: initial, updates: 0, loseAck: false, failSelection: false };
+  const native = {
+    selected: initial,
+    updates: 0,
+    loseAck: false,
+    failSelection: false,
+    version: '2.1.296 (Claude Code)',
+    settingsEdit: undefined as undefined | ((current: Record<string, unknown>) => Record<string, unknown> | null),
+  };
   fixture.respond = (args) => {
     if (args[0] === 'npm') return '';
     if (args[0] === process.execPath) return '0.3.22';
-    if (args[1] === '--version') return '2.1.296 (Claude Code)';
+    if (args[1] === '--version') return native.version;
     if (args[2] === 'uninstall' && args.includes('--help')) return '--keep-data';
     if (args[2] === 'list') return JSON.stringify(native.selected);
     if (args[2] === 'update') {
@@ -923,6 +930,17 @@ function claudeReplacementFixture() {
       mkdirSync(dirname(cache), { recursive: true, mode: 0o700 });
       cpSync(join(catalog, source), cache, { recursive: true });
       native.selected = [{ ...initial[0], version, installPath: cache }];
+      if (native.settingsEdit) {
+        let current: Record<string, unknown> = {};
+        try {
+          current = JSON.parse(readFileSync(settings, 'utf8')) as Record<string, unknown>;
+        } catch {
+          // absent or unparseable settings start the edit from nothing
+        }
+        const edited = native.settingsEdit(current);
+        if (edited === null) rmSync(settings);
+        else writeFileSync(settings, JSON.stringify(edited));
+      }
       return native.loseAck ? undefined : '{}';
     }
     return undefined;
@@ -951,6 +969,122 @@ test.each(['update', 'install'])(
   },
 );
 
+test.each(['2.1.296 (Claude Code)', '2.1.346 (Claude Code)', '2.2.0 (Claude Code)'])(
+  'Claude %s updates through the native update',
+  async (version) => {
+    const { native } = claudeReplacementFixture();
+    native.version = version;
+    const result = await managePlugin({ ...input(), host: 'claude-code', action: 'update', version: '0.3.22' });
+    assert.equal(result.version, '0.3.22');
+    assert.equal(native.updates, 1);
+  },
+);
+
+test.each([
+  ['2.1.295 (Claude Code)', /2\.1\.295 \(Claude Code\).*2\.1\.296/u],
+  ['2.0.999 (Claude Code)', /2\.0\.999 \(Claude Code\).*2\.1\.296/u],
+  ['3.0.0 (Claude Code)', /3\.0\.0 \(Claude Code\).*2\.x/u],
+  ['2.1.346', /"2\.1\.346".*2\.1\.296/u],
+  ['', /""/u],
+])('Claude refuses native version %j before any catalog or selection change', async (version, message) => {
+  const { catalog, native, settings, before } = claudeReplacementFixture();
+  native.version = version;
+  const paths = ['.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json'].map((name) =>
+    join(catalog, name),
+  );
+  const catalogs = paths.map((path) => readFileSync(path));
+  await assert.rejects(managePlugin({ ...input(), host: 'claude-code', action: 'update', version: '0.3.22' }), message);
+  assert.deepEqual(
+    paths.map((path) => readFileSync(path)),
+    catalogs,
+  );
+  assert.deepEqual(readFileSync(settings), before);
+  assert.equal(native.updates, 0);
+});
+
+test('Claude update may change only the plugin entries of the user settings', async () => {
+  const { native, settings } = claudeReplacementFixture();
+  native.settingsEdit = (current) => ({
+    ...current,
+    enabledPlugins: { ...(current.enabledPlugins as object), 'ai-delivery@ai-delivery-user': false },
+    extraKnownMarketplaces: { 'ai-delivery-user': { source: { source: 'directory', path: '/fictional' } } },
+  });
+  const result = await managePlugin({ ...input(), host: 'claude-code', action: 'update', version: '0.3.22' });
+  assert.equal(result.version, '0.3.22');
+  assert.ok((JSON.parse(readFileSync(settings, 'utf8')) as { permissions?: unknown }).permissions !== undefined);
+});
+
+const killOwner = (catalog: string) => {
+  const path = join(dirname(catalog), 'state.json');
+  const interrupted = JSON.parse(readFileSync(path, 'utf8')) as ReturnType<typeof pendingState>;
+  interrupted.pending.owner = { pid: 2_000_000_000, birth: 'old owner' };
+  writeState(interrupted, 'claude-code');
+};
+
+test('Claude settings refusal stays pending: a rerun without the restore throws again, then completes after it', async () => {
+  const { native, settings, before, catalog } = claudeReplacementFixture();
+  const backup = join(dirname(catalog), 'settings-before-update.json');
+  native.settingsEdit = (current) => ({ ...current, unrelatedAdded: true });
+  const update = () => managePlugin({ ...input(), host: 'claude-code', action: 'update', version: '0.3.22' });
+  await assert.rejects(update(), /changed beyond/u);
+  killOwner(catalog);
+  await assert.rejects(update(), /changed beyond/u);
+  assert.deepEqual(readFileSync(backup), before);
+  writeFileSync(settings, before);
+  native.settingsEdit = undefined;
+  killOwner(catalog);
+  assert.equal((await update()).version, '0.3.22');
+  assert.equal(native.updates, 1);
+  assert.equal(existsSync(backup), false);
+});
+
+test('Claude settings changed by an update whose acknowledgement was lost throws on resume', async () => {
+  const { native, catalog } = claudeReplacementFixture();
+  native.loseAck = true;
+  native.settingsEdit = (current) => ({ ...current, unrelatedAdded: true });
+  await assert.rejects(managePlugin({ ...input(), host: 'claude-code', action: 'update', version: '0.3.22' }));
+  killOwner(catalog);
+  native.loseAck = false;
+  await assert.rejects(
+    managePlugin({ ...input(), host: 'claude-code', action: 'update', version: '0.3.22' }),
+    /changed beyond/u,
+  );
+});
+
+test.each([
+  ['absent settings', undefined, /did not exist before/u],
+  ['unparseable settings', '{not json', /restore .* from/u],
+])('Claude update with %s compares them fail-closed', async (_name, text, message) => {
+  const { native, settings } = claudeReplacementFixture();
+  if (text === undefined) rmSync(settings);
+  else writeFileSync(settings, text);
+  native.settingsEdit = () => ({ unrelatedAdded: true });
+  await assert.rejects(managePlugin({ ...input(), host: 'claude-code', action: 'update', version: '0.3.22' }), message);
+});
+
+test.each([
+  ['an added key', (current: Record<string, unknown>) => ({ ...current, unrelatedAdded: true })],
+  ['a removed permission', (current: Record<string, unknown>) => ({ ...current, permissions: undefined })],
+  ['the file removed', () => null],
+  [
+    'another plugin toggled',
+    (current: Record<string, unknown>) => ({
+      ...current,
+      enabledPlugins: { 'ai-delivery@ai-delivery-user': true, 'unrelated@fictional': true },
+    }),
+  ],
+])('Claude update that makes %s in the user settings fails loudly with the restore step', async (_name, edit) => {
+  const { native, settings, before } = claudeReplacementFixture();
+  native.settingsEdit = edit;
+  await assert.rejects(
+    managePlugin({ ...input(), host: 'claude-code', action: 'update', version: '0.3.22' }),
+    /settings.*changed beyond.*restore/isu,
+  );
+  const backup = join(fixture.home, '.cache/ai-delivery/plugins/claude-code/user/settings-before-update.json');
+  assert.deepEqual(readFileSync(backup), before);
+  assert.notDeepEqual(existsSync(settings) ? readFileSync(settings) : null, before);
+});
+
 test(
   'Claude same-version replacement reuses its verified cache without a native update',
   { tags: ['release'] },
@@ -963,27 +1097,25 @@ test(
   },
 );
 
-test.each(['0.3.20', '0.3.22-beta.1', '0.3.22+fixture'])(
-  'Claude refuses unqualified replacement target %s before publication',
-  async (version) => {
-    const { catalog, native, settings, before } = claudeReplacementFixture();
-    const paths = ['.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json'].map((name) =>
-      join(catalog, name),
-    );
-    const catalogs = paths.map((path) => readFileSync(path));
-    await assert.rejects(
-      managePlugin({ ...input(), host: 'claude-code', action: 'update', version }),
-      /preserv.*unqualified/iu,
-    );
-    assert.deepEqual(
-      paths.map((path) => readFileSync(path)),
-      catalogs,
-    );
-    assert.deepEqual(readFileSync(settings), before);
-    assert.equal(native.updates, 0);
-    assert.equal(existsSync(join(catalog, 'versions', version)), false);
-  },
-);
+test.each([
+  ['0.3.20', /older than.*0\.3\.21/u],
+  ['0.3.22-beta.1', /stable.*0\.3\.22-beta\.1/u],
+  ['0.3.22+fixture', /stable.*0\.3\.22\+fixture/u],
+])('Claude refuses replacement target %s before publication', async (version, message) => {
+  const { catalog, native, settings, before } = claudeReplacementFixture();
+  const paths = ['.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json'].map((name) =>
+    join(catalog, name),
+  );
+  const catalogs = paths.map((path) => readFileSync(path));
+  await assert.rejects(managePlugin({ ...input(), host: 'claude-code', action: 'update', version }), message);
+  assert.deepEqual(
+    paths.map((path) => readFileSync(path)),
+    catalogs,
+  );
+  assert.deepEqual(readFileSync(settings), before);
+  assert.equal(native.updates, 0);
+  assert.equal(existsSync(join(catalog, 'versions', version)), false);
+});
 
 test(
   'Claude lost update acknowledgement resumes the exact target without selecting twice',
