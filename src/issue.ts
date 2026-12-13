@@ -1601,7 +1601,7 @@ function rebuildableWrite(input: UpdateIssueInput, current: IssueInfo): ReturnTy
         return value === undefined ? [] : [[key, value]];
       }),
     );
-    if (validateIssue(fields, true).failures.length) throw error;
+    if (validateIssue(fields, fields.draft !== true).failures.length) throw error;
     const prepared = prepareIssueWrite(full, undefined);
     // The builder-ready fields can only be lost when the old body's data comment still carried them.
     const carried = oldDataKeys(current.body);

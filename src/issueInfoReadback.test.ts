@@ -447,6 +447,34 @@ for (const dataComment of ['with', 'without'] as const) {
   });
 }
 
+test('MCP full-content write rebuilds a hand-edited Draft body and keeps it a Draft', async () => {
+  const f = fixture();
+  const questions = ['Which path rebuilds?'];
+  f.native.body = renderIssueBody({ ...f.ready, draft: true, openQuestions: questions }).replace(
+    'Unexplained',
+    'Hand-edited',
+  );
+  const api = await caller('MCP');
+  try {
+    await api.call('issue_update', {
+      issueNumber: 17,
+      problem: 'A hand-edited Draft blocked a rewrite.',
+      outcome: 'A full rewrite replaces the broken Draft body.',
+      acceptanceCriteria: [{ behavior: 'The Draft body parses again.', verifiedBy: 'issueInfoReadback test.' }],
+      outOfScope: ['Other writes.'],
+      draft: true,
+      openQuestions: questions,
+    });
+    const parsed = parseIssueBody(f.native.body, { title: f.native.title, points: 2, issueType: 'Task' });
+    assert.equal(parsed.legacy, false);
+    assert.equal(parsed.issue.draft, true);
+    assert.deepEqual(parsed.issue.openQuestions, questions);
+    assert.equal(parsed.issue.problem, 'A hand-edited Draft blocked a rewrite.');
+  } finally {
+    await api.close();
+  }
+});
+
 test('issue_info returns builder from the canonical body, and null for a legacy or hand-edited body', async () => {
   const f = fixture();
   const api = await caller('MCP');
