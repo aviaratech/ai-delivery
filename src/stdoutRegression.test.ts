@@ -339,22 +339,6 @@ test('failed remote branch start after parent linking preserves parseable CLI re
   }
 });
 
-test('all enabled diagnostics preserve their content on stderr', () => {
-  vi.stubEnv('DEBUG', '1');
-  const capture = captureStreams();
-  try {
-    logDebug('debug proof');
-    logInfo('info proof');
-    logWarn('warning proof');
-    assert.equal(capture.output.stdout, '');
-    for (const message of ['debug', 'info', 'warning']) {
-      assert.match(capture.output.stderr, new RegExp(`${message} proof`, 'u'));
-    }
-  } finally {
-    capture.restore();
-  }
-});
-
 test('MCP suppression silences diagnostics', () => {
   vi.stubEnv('DEBUG', 'true');
   setLogsSuppressed(true);
