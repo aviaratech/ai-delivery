@@ -75,6 +75,7 @@ import {
   parseIssueBody,
   requireIssue,
   addedLocalPaths,
+  waiveSurfaceLocalPaths,
   droppedArrayItems,
   renderIssueBody,
   issueWarnings,
@@ -447,10 +448,14 @@ function prepareIssueWrite(
             : {}),
       ...(input.park ? { draft: true } : {}),
     },
-    requireBuilder ? { requireBuilder: true } : {},
+    {
+      ...(requireBuilder ? { requireBuilder: true as const } : {}),
+      ...(input.overrideReason !== undefined ? { waiveSurfaceLocalPaths: true as const } : {}),
+    },
   );
   if (currentParsed !== undefined && !currentParsed.issue.draft && !issue.draft) {
-    const added = addedLocalPaths(currentParsed.issue, issue);
+    const found = addedLocalPaths(currentParsed.issue, issue);
+    const added = input.overrideReason !== undefined ? waiveSurfaceLocalPaths(found) : found;
     if (added.length) throw new IssueValidationError(added);
   }
   const dropped = currentParsed === undefined ? [] : droppedArrayItems(currentParsed.issue, issue);

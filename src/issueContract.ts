@@ -307,18 +307,31 @@ function readyRules(value: DraftIssueData, ctx: z.RefinementCtx): void {
 const LOCAL_PATH = /\.local\/|\/Users\/|~\//u;
 const CONTRACT_WORD_LIMIT = 400;
 
+const SURFACE_PATH = /^surface\.\d+\.path$/u;
+
 function localPathHint(field: string, match: string): IssueDiagnostic {
+  const ending = SURFACE_PATH.test(field) ? ' or pass overrideReason if this local path is ruled in scope.' : '.';
   return hint(
     'local-path',
     field,
-    `${field} cites a local path (${match}); put that evidence on the issue as a comment or artifact and link it instead.`,
+    `${field} cites a local path (${match}); put that evidence on the issue as a comment or artifact and link it instead${ending}`,
   );
+}
+
+/** overrideReason waives local-path only on surface paths, where the local file is the change set (#430). */
+export function waiveSurfaceLocalPaths(findings: IssueDiagnostic[]): IssueDiagnostic[] {
+  return findings.filter((finding) => finding.code !== 'local-path' || !SURFACE_PATH.test(finding.field));
+}
+
+/** The strings a builder reads as contract; legacyBody is pre-conversion history and never counts (#430). */
+function contractStrings(issue: DraftIssueData): [string, string][] {
+  return stringEntries(issue).filter(([field]) => field !== 'legacyBody');
 }
 
 /** Local paths an update adds to an already-Ready issue; paths it already cites only warn (#339). */
 export function addedLocalPaths(before: DraftIssueData, after: DraftIssueData): IssueDiagnostic[] {
   const existing = stringEntries(before).map(([, text]) => text);
-  return stringEntries(after).flatMap(([field, text]) => {
+  return contractStrings(after).flatMap(([field, text]) => {
     const added = text
       .split(/\s+/u)
       .find((word) => LOCAL_PATH.test(word) && !existing.some((item) => item.includes(word)));
@@ -357,7 +370,7 @@ function readyWriteRules(issue: DraftIssueData): IssueDiagnostic[] {
         "List each search you ran for earlier work on this question and what it found, or 'none found' with the searches.",
       ),
     );
-  for (const [field, text] of stringEntries(issue)) {
+  for (const [field, text] of contractStrings(issue)) {
     const match = LOCAL_PATH.exec(text);
     if (match) results.push(localPathHint(field, match[0]));
   }
@@ -521,11 +534,15 @@ export class IssueValidationError extends DeliveryError {
 }
 
 /** `requireBuilder` is set at Ready create and draft-to-Ready; legacy content updates never set it. */
-export function requireIssue(value: unknown, options: { requireBuilder?: true } = {}): DraftIssueData {
+export function requireIssue(
+  value: unknown,
+  options: { requireBuilder?: true; waiveSurfaceLocalPaths?: true } = {},
+): DraftIssueData {
   const structural = IssueFields.safeParse(value);
   const result = validateIssue(value, !structural.success || !structural.data.draft);
   const gated = options.requireBuilder === true && structural.success && !structural.data.draft;
-  const write = gated ? readyWriteFailures(structural.data) : [];
+  const found = gated ? readyWriteFailures(structural.data) : [];
+  const write = options.waiveSurfaceLocalPaths === true ? waiveSurfaceLocalPaths(found) : found;
   if (!result.issue || write.length)
     throw new IssueValidationError([
       ...write.filter(({ code }) => code === 'builder.missing'),

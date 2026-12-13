@@ -699,6 +699,19 @@ test('addedLocalPaths names only paths no current string already holds, legacy b
   );
 });
 
+test('local-path checks skip legacyBody and still flag a path added elsewhere', () => {
+  const local = '.local/operator/study.mjs';
+  assert.doesNotThrow(() =>
+    requireIssue({ ...builderReady(), legacyBody: `old report cites ${local}` }, { requireBuilder: true }),
+  );
+  const before = builderReady();
+  const found = addedLocalPaths(before, { ...before, proof: [`node ${local}`], legacyBody: local });
+  assert.deepEqual(
+    found.map((f) => f.field),
+    ['proof.0'],
+  );
+});
+
 test('a Design: issue files Ready without builder fields, warns without a build ticket number, and needs the colon', () => {
   const design = (title: string, behavior: string) => ({
     ...validIssue(),
