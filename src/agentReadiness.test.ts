@@ -132,3 +132,32 @@ test('the blocked failure names each open native blocker', () => {
   assert.match(message([17, 18]) ?? '', /#17, #18/u);
   assert.equal(message([]), undefined);
 });
+
+test('a Draft reports every write-gate failure beside draft, and a clean Draft only draft', () => {
+  const draftEvaluate = (issue: ReturnType<typeof builderReady>) =>
+    evaluate({ title: issue.title, body: renderIssueBody(issue) });
+  const codes = (result: ReturnType<typeof draftEvaluate>) => result.failures.map((f) => `${f.code}:${f.field}`);
+  const base = { ...builderReady(), draft: true };
+
+  assert.deepEqual(
+    draftEvaluate(base).failures.map((f) => f.code),
+    ['draft'],
+  );
+
+  const local = draftEvaluate({ ...base, extends: ['.local/operator/run.sh'] });
+  assert.equal(local.ready, false);
+  assert.deepEqual(codes(local), ['draft:draft', 'local-path:extends.0']);
+
+  const unbuilt = draftEvaluate({ ...base, builder: undefined });
+  assert.equal(unbuilt.ready, false);
+  assert.ok(codes(unbuilt).includes('draft:draft'));
+  assert.ok(codes(unbuilt).includes('builder.missing:builder'));
+});
+
+test('a non-draft issue citing a local path warns local-path and does not fail', () => {
+  const issue = { ...builderReady(), decisions: ['Run .local/operator/run.sh first.'] };
+  const result = evaluate({ title: issue.title, body: renderIssueBody(issue) });
+  assert.equal(result.ready, true);
+  assert.ok(result.warnings.some((w) => w.code === 'local-path' && w.field === 'decisions.0'));
+  assert.ok(!result.failures.some((f) => f.code === 'local-path'));
+});

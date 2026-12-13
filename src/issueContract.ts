@@ -389,6 +389,26 @@ function readyWriteRules(issue: DraftIssueData): IssueDiagnostic[] {
   return results;
 }
 
+/** Every failure the Ready write gate raises beyond the schema: builder.missing and readyWriteRules, judged as if `draft` were false. */
+export function readyWriteFailures(issue: DraftIssueData): IssueDiagnostic[] {
+  const ready = { ...issue, draft: false };
+  const unbuilt = !ready.epic && ready.builder === undefined && !isDesignTitle(ready.title);
+  const failures = [
+    ...(unbuilt
+      ? [
+          hint(
+            'builder.missing',
+            'builder',
+            `Add builder, decisions, surface, proof and examples, or pass draft: true to capture it now. ${SKILL_HINT}`,
+          ),
+        ]
+      : []),
+    ...readyWriteRules(ready),
+  ];
+  const seen = new Set<string>();
+  return failures.filter(({ code, field }) => !seen.has(`${code}|${field}`) && seen.add(`${code}|${field}`));
+}
+
 export const ReadyIssue = IssueFields.extend({
   title: Text.min(10).max(80),
   points: z.number().int().min(1).max(8).optional(),
@@ -521,23 +541,13 @@ export function requireIssue(
   const structural = IssueFields.safeParse(value);
   const result = validateIssue(value, !structural.success || !structural.data.draft);
   const gated = options.requireBuilder === true && structural.success && !structural.data.draft;
-  const unbuilt =
-    gated && !structural.data.epic && structural.data.builder === undefined && !isDesignTitle(structural.data.title);
-  const found = gated ? readyWriteRules(structural.data) : [];
-  const writeFailures = options.waiveSurfaceLocalPaths === true ? waiveSurfaceLocalPaths(found) : found;
-  if (!result.issue || unbuilt || writeFailures.length)
+  const found = gated ? readyWriteFailures(structural.data) : [];
+  const write = options.waiveSurfaceLocalPaths === true ? waiveSurfaceLocalPaths(found) : found;
+  if (!result.issue || write.length)
     throw new IssueValidationError([
-      ...(unbuilt
-        ? [
-            hint(
-              'builder.missing',
-              'builder',
-              `Add builder, decisions, surface, proof and examples, or pass draft: true to capture it now. ${SKILL_HINT}`,
-            ),
-          ]
-        : []),
+      ...write.filter(({ code }) => code === 'builder.missing'),
       ...result.failures,
-      ...writeFailures,
+      ...write.filter(({ code }) => code !== 'builder.missing'),
     ]);
   return result.issue;
 }
