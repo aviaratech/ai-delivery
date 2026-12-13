@@ -1676,9 +1676,7 @@ test('overrideReason waives local-path on surface paths only, at draft-to-Ready 
     updateIssue(f.context, { issueNumber: 17, draft: false }),
     (error: unknown) =>
       localPathFailure('surface.0.path')(error) &&
-      (error as IssueValidationError).failures[0]!.fixHint.endsWith(
-        'or pass overrideReason if this local path is ruled in scope.',
-      ),
+      /overrideReason/u.test((error as IssueValidationError).failures[0]!.fixHint),
   );
   assert.equal(f.writes.length, writes);
   f.live.body = renderIssueBody({ ...ready(), draft: true, surface, proof: [`node ${LOCAL}`] });

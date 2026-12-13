@@ -700,25 +700,26 @@ test('addedLocalPaths names only paths no current string already holds, legacy b
   );
 });
 
-test('requireIssue skips legacyBody and waives local-path on surface paths only', () => {
+test('local-path checks skip legacyBody; the surface waiver filters only surface paths', () => {
   const local = '.local/operator/study.mjs';
-  const legacy = { ...builderReady(), legacyBody: `old report cites ${local}` };
-  assert.doesNotThrow(() => requireIssue(legacy, { requireBuilder: true }));
-  const surface = { ...builderReady(), surface: [{ path: local, change: 'add' }] };
-  assert.throws(() => requireIssue(surface, { requireBuilder: true }), IssueValidationError);
-  assert.doesNotThrow(() => requireIssue(surface, { requireBuilder: true, waiveSurfaceLocalPaths: true }));
-  const proof = { ...builderReady(), proof: [`node ${local}`] };
-  assert.throws(
-    () => requireIssue(proof, { requireBuilder: true, waiveSurfaceLocalPaths: true }),
-    IssueValidationError,
+  assert.doesNotThrow(() =>
+    requireIssue({ ...builderReady(), legacyBody: `old report cites ${local}` }, { requireBuilder: true }),
   );
   const before = builderReady();
-  const found = addedLocalPaths(before, { ...before, surface: [{ path: local, change: 'add' }], legacyBody: local });
+  const found = addedLocalPaths(before, {
+    ...before,
+    surface: [{ path: local, change: 'add' }],
+    proof: [`node ${local}`],
+    legacyBody: local,
+  });
   assert.deepEqual(
     found.map((f) => f.field),
-    ['surface.0.path'],
+    ['surface.0.path', 'proof.0'],
   );
-  assert.deepEqual(waiveSurfaceLocalPaths(found), []);
+  assert.deepEqual(
+    waiveSurfaceLocalPaths(found).map((f) => f.field),
+    ['proof.0'],
+  );
 });
 
 test('a Design: issue files Ready without builder fields, warns without a build ticket number, and needs the colon', () => {
