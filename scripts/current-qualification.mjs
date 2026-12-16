@@ -17,15 +17,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, relative, sep, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  confirmCommandQuiescence,
-  errorMessage,
-  executeCommand,
-  runChecks,
-  safeEnvironment,
-  treeIdentity,
-  RELEASE_CASES,
-} from './checks.mjs';
+import { errorMessage, executeCommand, runChecks, safeEnvironment, treeIdentity, RELEASE_CASES } from './checks.mjs';
 import { inspectCandidate, sha256, verifyProducerJoin } from './current-consumer.mjs';
 
 /** @typedef {import('./current-consumer.mjs').Contract} Contract */
@@ -34,8 +26,8 @@ import { inspectCandidate, sha256, verifyProducerJoin } from './current-consumer
 /** @typedef {{path:string,sha256:string}} Reference */
 /** @typedef {{schemaVersion:string,runId:string,startedAt:string,status:string,qualified:boolean,omitted:string[],resultsDir:string,source?:Source,producer?:Reference,pack?:import('./checks.mjs').CommandRecord,artifact?:Reference,checkpoint?:Reference,releaseTests?:Reference,consumer?:Reference,consumerAttempt?:Reference,consumerProcess?:import('./checks.mjs').CommandRecord,error?:string,completedAt?:string,exitCode?:number}} Qualification */
 /** @typedef {{stage:string,runId:string,checkpointSha256:string,contractSha256:string,status:string,directory:string,resultPath:string,command?:import('./checks.mjs').StageRecord,receipt?:Reference}} ReleaseAttempt */
-/** @typedef {{schemaVersion:string,runId:string,checkpointSha256:string,contractSha256:string,status:string,startedAt:string,directory:string,tempRoot:string,consumerPath:string,temporaryRemoved?:boolean,command?:import('./checks.mjs').CommandRecord,receipt?:{path:string,sha256:string},reconciliation?:ReturnType<typeof confirmCommandQuiescence>}} ConsumerAttempt */
-/** @typedef {{cwd?:string,resultsDir?:string,producerOnly?:boolean,resume?:string,consumerResult?:string,reconcileConsumer?:boolean,signal?:AbortSignal,timeoutMs?:number,checks?:typeof runChecks,execute?:typeof executeCommand,inspect?:typeof inspectCandidate}} Options */
+/** @typedef {{schemaVersion:string,runId:string,checkpointSha256:string,contractSha256:string,status:string,startedAt:string,directory:string,tempRoot:string,consumerPath:string,temporaryRemoved?:boolean,command?:import('./checks.mjs').CommandRecord,receipt?:{path:string,sha256:string}}} ConsumerAttempt */
+/** @typedef {{cwd?:string,resultsDir?:string,producerOnly?:boolean,signal?:AbortSignal,timeoutMs?:number,checks?:typeof runChecks,execute?:typeof executeCommand,inspect?:typeof inspectCandidate}} Options */
 
 /** @param {string} path */
 function bytes(path) {
@@ -265,70 +257,6 @@ export function validateReleaseTests(input, checkpoint, checkpointReference, con
   return report;
 }
 
-/** @param {Checkpoint} checkpoint @param {Reference} checkpointReference @param {string} contractDigest
- * @param {string} path */
-function retainedRelease(checkpoint, checkpointReference, contractDigest, path) {
-  const original = bytes(path);
-  const attempt = /** @type {ReleaseAttempt} */ (JSON.parse(original.toString('utf8')));
-  assert.equal(attempt.stage, 'release-tests');
-  assert.equal(attempt.checkpointSha256, checkpointReference.sha256, 'Release attempt checkpoint differs.');
-  assert.equal(attempt.contractSha256, checkpoint.contractSha256, 'Release attempt contract differs.');
-  assert.equal(dirname(attempt.directory), dirname(checkpointReference.path));
-  assert.match(basename(attempt.directory), /^release-tests-[a-f0-9-]{36}$/u);
-  assert.equal(attempt.resultPath, join(attempt.directory, 'result.json'));
-  assert.equal(
-    attempt.status,
-    'completed',
-    `Unresolved release attempt: ${path}; reconcile retained ownership before retry.`,
-  );
-  assert.ok(attempt.receipt, 'Release result reference is missing.');
-  assert.deepEqual(reference(attempt.resultPath), attempt.receipt, 'Retained release result changed.');
-  const report = /** @type {import('./checks.mjs').CheckReport} */ (
-    JSON.parse(bytes(attempt.resultPath).toString('utf8'))
-  );
-  assert.equal(report.resultsDir, attempt.directory, 'Release report ownership differs.');
-  assert.deepEqual(attempt.command, report.commands[0], 'Retained release command differs.');
-  if (report.status === 'passed') {
-    validateReleaseTests(report, checkpoint, checkpointReference, contractDigest);
-    assert.ok(report.release?.temporary);
-    assert.equal(
-      lstatSync(report.release.temporary.path, { throwIfNoEntry: false }),
-      undefined,
-      'Release temporary root remains.',
-    );
-    return { attempt, reusable: true };
-  }
-  assert.ok(['failed', 'cancelled'].includes(report.status), 'Unresolved release status.');
-  assert.ok(
-    report.commands.length === 1 && report.commands.every((command) => command.cleanupConfirmed === true),
-    'Release quiescence is unconfirmed; preserve the reservation.',
-  );
-  assert.ok(
-    report.release?.temporary?.removed && report.release.temporary.quiescent && !report.release.temporary.error,
-    'Release temporary cleanup is unconfirmed; preserve the reservation.',
-  );
-  assert.equal(
-    report.release.temporary.path,
-    join(attempt.directory, 'temporary'),
-    'Release temporary ownership differs.',
-  );
-  const { contractSha256, historicalInputSupplied: _historical, temporary: _temporary, ...context } = report.release;
-  assert.deepEqual(context, releaseContext(checkpoint, checkpointReference), 'Interrupted release inputs differ.');
-  assert.equal(contractSha256, contractDigest, 'Interrupted release contract changed.');
-  assert.equal(
-    lstatSync(report.release.temporary.path, { throwIfNoEntry: false }),
-    undefined,
-    'Release temporary root remains.',
-  );
-  if (attempt.command?.pid)
-    confirmCommandQuiescence(/** @type {import('./checks.mjs').CommandRecord} */ (attempt.command));
-  // The exclusive retained copy is also the retry ownership claim. A second
-  // contender or a lost retirement acknowledgement must stop, never overwrite.
-  writeFileSync(join(attempt.directory, 'retired-attempt.json'), original, { flag: 'wx', mode: 0o600 });
-  assert.deepEqual(bytes(path), original, 'Release reservation changed during retirement.');
-  return { attempt, reusable: false };
-}
-
 /** The two packed test helpers consume a private copy of the one retained candidate.
  * @param {string} contractPath @param {string} cwd @param {string} destination */
 export function copyReleaseArchive(contractPath, cwd, destination) {
@@ -357,47 +285,6 @@ export function copyReleaseArchive(contractPath, cwd, destination) {
   );
   assert.deepEqual(validateReleaseEntry(contractPath, cwd), context, 'Release context changed during helper copy.');
   return { archivePath: destination, archiveSha256: context.archiveSha256 };
-}
-
-/** The checkpoint-wide reservation survives controller loss and blocks duplicate installs.
- * Completion with a lost controller can be reconciled only with a fully qualified
- * retained receipt plus absence of every observed PID/birth. No process is killed.
- * @param {string} path @param {string} checkpointPath @param {Checkpoint} checkpoint
- * @param {ReturnType<typeof inspectCandidate>} candidate @param {boolean} reconcile */
-function retainedConsumer(path, checkpointPath, checkpoint, candidate, reconcile) {
-  const attempt = /** @type {ConsumerAttempt} */ (JSON.parse(bytes(path).toString('utf8')));
-  assert.equal(attempt.schemaVersion, 'ai-delivery.current-consumer-attempt@1');
-  assert.equal(
-    attempt.checkpointSha256,
-    reference(checkpointPath).sha256,
-    'Consumer attempt belongs to another checkpoint.',
-  );
-  assert.equal(attempt.contractSha256, checkpoint.contractSha256, 'Consumer attempt contract differs.');
-  assert.equal(dirname(attempt.directory), dirname(checkpointPath), 'Consumer ownership directory differs.');
-  assert.match(basename(attempt.directory), /^consumer-[a-f0-9-]{36}$/u);
-  assert.equal(attempt.tempRoot, join(attempt.directory, 'temporary'), 'Consumer temporary ownership differs.');
-  assert.equal(attempt.consumerPath, join(attempt.directory, 'result.json'), 'Consumer receipt ownership differs.');
-  if (!['completed', 'reconciled'].includes(attempt.status)) {
-    assert.ok(
-      reconcile,
-      `Unresolved consumer attempt: ${path}. Reconcile its retained PID/birth, temporary root and receipt before resume.`,
-    );
-    assert.ok(
-      attempt.command,
-      'Consumer launch identity is unavailable; keep the reservation and reconcile with its owner.',
-    );
-    const receipt = /** @type {unknown} */ (JSON.parse(bytes(attempt.consumerPath).toString('utf8')));
-    validateConsumer(receipt, checkpoint.contract, candidate);
-    attempt.reconciliation = confirmCommandQuiescence(attempt.command);
-    attempt.receipt = reference(attempt.consumerPath);
-    attempt.status = 'reconciled';
-    save(path, attempt);
-  }
-  if (attempt.status === 'completed')
-    assert.equal(attempt.command?.cleanupConfirmed, true, 'Retained consumer command quiescence is unconfirmed.');
-  if (attempt.receipt)
-    assert.deepEqual(reference(attempt.consumerPath), attempt.receipt, 'Retained consumer receipt changed.');
-  return attempt;
 }
 
 /** A standalone qualified flag cannot complete the graph without exact joins and cleanup.
@@ -460,9 +347,6 @@ export async function runQualification({
   cwd = process.cwd(),
   resultsDir,
   producerOnly = false,
-  resume,
-  consumerResult,
-  reconcileConsumer = false,
   signal,
   timeoutMs = 0,
   checks = runChecks,
@@ -494,13 +378,9 @@ export async function runQualification({
   const persist = () => save(join(directory, 'result.json'), result);
   persist();
   try {
-    assert.ok(!consumerResult || resume, 'An external consumer result requires a retained checkpoint.');
-    assert.ok(!producerOnly || !resume, 'Producer-only and resume cannot be combined.');
-    assert.ok(!reconcileConsumer || resume, 'Consumer reconciliation requires a retained checkpoint.');
     if (signal?.aborted) throw new Error('Cancelled before qualification.');
-    /** @type {string} */ let checkpointPath;
-    if (resume) checkpointPath = resolve(resume);
-    else {
+    const checkpointPath = join(directory, 'checkpoint.json');
+    {
       const source = sourceIdentity(cwd);
       result.source = source;
       persist();
@@ -618,7 +498,6 @@ export async function runQualification({
       };
       verifyProducerJoin(contract, candidate);
       save(join(directory, 'contract.json'), contract);
-      checkpointPath = join(directory, 'checkpoint.json');
       save(checkpointPath, {
         schemaVersion: 'ai-delivery.current-qualification-checkpoint@1',
         status: 'producer-passed-consumer-required',
@@ -655,125 +534,104 @@ export async function runQualification({
       );
       const contractDigest = reference(context.contractPath).sha256;
       const releaseAttemptPath = join(dirname(checkpointPath), 'release-tests-attempt.json');
-      const retained = existsSync(releaseAttemptPath)
-        ? retainedRelease(checkpoint, result.checkpoint, contractDigest, releaseAttemptPath)
-        : undefined;
-      if (retained?.reusable) result.releaseTests = retained.attempt.receipt;
-      else {
-        const releaseDirectory = join(dirname(checkpointPath), `release-tests-${randomUUID()}`);
-        /** @type {ReleaseAttempt} */
-        const releaseAttempt = {
-          stage: 'release-tests',
-          runId: result.runId,
-          checkpointSha256: result.checkpoint.sha256,
-          contractSha256: checkpoint.contractSha256,
-          status: 'starting',
-          directory: releaseDirectory,
-          resultPath: join(releaseDirectory, 'result.json'),
-        };
-        if (retained) save(releaseAttemptPath, releaseAttempt);
-        else
-          writeFileSync(releaseAttemptPath, JSON.stringify(releaseAttempt, null, 2) + '\n', {
-            flag: 'wx',
-            mode: 0o600,
-          });
-        releaseAttempt.status = 'running';
-        save(releaseAttemptPath, releaseAttempt);
-        const releaseReport = await checks({
-          cwd,
-          resultsDir: releaseDirectory,
-          release: context,
-          signal,
-          timeoutMs,
-          execute: async (command, options) =>
-            execute(command, {
-              ...options,
-              progress: (partial) => {
-                options.progress?.(partial);
-                releaseAttempt.command = { stage: 'tests', directory: options.directory, ...partial };
-                save(releaseAttemptPath, releaseAttempt);
-              },
-            }),
-        });
-        releaseAttempt.command = releaseReport.commands[0];
-        releaseAttempt.receipt = reference(releaseAttempt.resultPath);
-        releaseAttempt.status = 'completed';
-        save(releaseAttemptPath, releaseAttempt);
-        result.releaseTests = releaseAttempt.receipt;
-        persist();
-        validateCheckpoint(checkpointPath, cwd, inspect);
-        assert.equal(reference(context.contractPath).sha256, contractDigest, 'Contract changed during release tests.');
-        validateReleaseTests(releaseReport, checkpoint, result.checkpoint, contractDigest);
-      }
+      const releaseDirectory = join(dirname(checkpointPath), `release-tests-${randomUUID()}`);
+      /** @type {ReleaseAttempt} */
+      const releaseAttempt = {
+        stage: 'release-tests',
+        runId: result.runId,
+        checkpointSha256: result.checkpoint.sha256,
+        contractSha256: checkpoint.contractSha256,
+        status: 'starting',
+        directory: releaseDirectory,
+        resultPath: join(releaseDirectory, 'result.json'),
+      };
+      writeFileSync(releaseAttemptPath, JSON.stringify(releaseAttempt, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+      releaseAttempt.status = 'running';
+      save(releaseAttemptPath, releaseAttempt);
+      const releaseReport = await checks({
+        cwd,
+        resultsDir: releaseDirectory,
+        release: context,
+        signal,
+        timeoutMs,
+        execute: async (command, options) =>
+          execute(command, {
+            ...options,
+            progress: (partial) => {
+              options.progress?.(partial);
+              releaseAttempt.command = { stage: 'tests', directory: options.directory, ...partial };
+              save(releaseAttemptPath, releaseAttempt);
+            },
+          }),
+      });
+      releaseAttempt.command = releaseReport.commands[0];
+      releaseAttempt.receipt = reference(releaseAttempt.resultPath);
+      releaseAttempt.status = 'completed';
+      save(releaseAttemptPath, releaseAttempt);
+      result.releaseTests = releaseAttempt.receipt;
+      persist();
+      validateCheckpoint(checkpointPath, cwd, inspect);
+      assert.equal(reference(context.contractPath).sha256, contractDigest, 'Contract changed during release tests.');
+      validateReleaseTests(releaseReport, checkpoint, result.checkpoint, contractDigest);
       persist();
       if (signal?.aborted) throw new Error('Cancelled at consumer checkpoint.');
       const attemptPath = join(dirname(checkpointPath), 'consumer-attempt.json');
-      /** @type {ConsumerAttempt|undefined} */ let attempt;
-      if (existsSync(attemptPath)) {
-        attempt = retainedConsumer(attemptPath, checkpointPath, checkpoint, candidate, reconcileConsumer);
-        result.consumerProcess = attempt.command;
-        result.consumerAttempt = reference(attemptPath);
-        persist();
-      }
-      if (!consumerResult && !attempt) {
-        const attemptDirectory = join(dirname(checkpointPath), `consumer-${randomUUID()}`);
-        attempt = {
-          schemaVersion: 'ai-delivery.current-consumer-attempt@1',
-          runId: result.runId,
-          checkpointSha256: result.checkpoint.sha256,
-          contractSha256: checkpoint.contractSha256,
-          status: 'starting',
-          startedAt: new Date().toISOString(),
-          directory: attemptDirectory,
-          tempRoot: join(attemptDirectory, 'temporary'),
-          consumerPath: join(attemptDirectory, 'result.json'),
-        };
-        // Exclusive reservation is durable before any child, even if the next
-        // mkdir/spawn fails or the controller disappears before its first sample.
-        writeFileSync(attemptPath, JSON.stringify(attempt, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-        result.consumerAttempt = reference(attemptPath);
-        persist();
-        mkdirSync(attempt.tempRoot, { recursive: true, mode: 0o700 });
-        const contractPath = join(attemptDirectory, 'contract.json');
-        save(contractPath, contract);
-        const env = safeEnvironment();
-        env.TMPDIR = env.TEMP = env.TMP = attempt.tempRoot;
-        const retained = attempt;
-        const command = await execute(
-          [
-            contract.node24,
-            join(cwd, 'scripts/current-consumer.mjs'),
-            contractPath,
-            attempt.consumerPath,
-            '--authorize-install',
-          ],
-          {
-            cwd,
-            env,
-            directory: join(attemptDirectory, 'command'),
-            signal,
-            timeoutMs,
-            progress: (partial) => {
-              retained.command = partial;
-              retained.status = partial.completedAt ? 'completed' : 'running';
-              save(attemptPath, retained);
-              result.consumerProcess = partial;
-              result.consumerAttempt = reference(attemptPath);
-              persist();
-            },
+      const attemptDirectory = join(dirname(checkpointPath), `consumer-${randomUUID()}`);
+      /** @type {ConsumerAttempt} */
+      const attempt = {
+        schemaVersion: 'ai-delivery.current-consumer-attempt@1',
+        runId: result.runId,
+        checkpointSha256: result.checkpoint.sha256,
+        contractSha256: checkpoint.contractSha256,
+        status: 'starting',
+        startedAt: new Date().toISOString(),
+        directory: attemptDirectory,
+        tempRoot: join(attemptDirectory, 'temporary'),
+        consumerPath: join(attemptDirectory, 'result.json'),
+      };
+      // Exclusive reservation is durable before any child, even if the next
+      // mkdir/spawn fails or the controller disappears before its first sample.
+      writeFileSync(attemptPath, JSON.stringify(attempt, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+      result.consumerAttempt = reference(attemptPath);
+      persist();
+      mkdirSync(attempt.tempRoot, { recursive: true, mode: 0o700 });
+      const contractPath = join(attemptDirectory, 'contract.json');
+      save(contractPath, contract);
+      const env = safeEnvironment();
+      env.TMPDIR = env.TEMP = env.TMP = attempt.tempRoot;
+      const command = await execute(
+        [
+          contract.node24,
+          join(cwd, 'scripts/current-consumer.mjs'),
+          contractPath,
+          attempt.consumerPath,
+          '--authorize-install',
+        ],
+        {
+          cwd,
+          env,
+          directory: join(attemptDirectory, 'command'),
+          signal,
+          timeoutMs,
+          progress: (partial) => {
+            attempt.command = partial;
+            attempt.status = partial.completedAt ? 'completed' : 'running';
+            save(attemptPath, attempt);
+            result.consumerProcess = partial;
+            result.consumerAttempt = reference(attemptPath);
+            persist();
           },
-        );
-        attempt.command = command;
-        attempt.status = 'completed';
-        if (existsSync(attempt.consumerPath)) attempt.receipt = reference(attempt.consumerPath);
-        save(attemptPath, attempt);
-        result.consumerProcess = command;
-        result.consumerAttempt = reference(attemptPath);
-        persist();
-        assert.equal(command.cleanupConfirmed, true, 'Consumer supervisor quiescence is unconfirmed.');
-      }
-      const consumerPath = consumerResult ? resolve(consumerResult) : attempt?.consumerPath;
-      assert.ok(consumerPath, 'Consumer result is missing.');
+        },
+      );
+      attempt.command = command;
+      attempt.status = 'completed';
+      if (existsSync(attempt.consumerPath)) attempt.receipt = reference(attempt.consumerPath);
+      save(attemptPath, attempt);
+      result.consumerProcess = command;
+      result.consumerAttempt = reference(attemptPath);
+      persist();
+      assert.equal(command.cleanupConfirmed, true, 'Consumer supervisor quiescence is unconfirmed.');
+      const consumerPath = attempt.consumerPath;
       result.consumer = reference(consumerPath);
       persist();
       const receipt = /** @type {import('./current-consumer.mjs').Receipt} */ (
@@ -785,26 +643,22 @@ export async function runQualification({
           receipt.status === 'cancelled' ? 'cancelled' : receipt.status === 'failed' ? 'failed' : 'incomplete';
         result.omitted = ['successful current-consumer application and owned cleanup'];
       } else {
-        if (!consumerResult && attempt?.status === 'completed') {
-          assert.equal(attempt.command?.status, 'passed', 'Consumer supervisor did not pass.');
-          assert.equal(attempt.command.exitCode, 0);
-          assert.equal(attempt.command.signal, null);
-        }
+        assert.equal(attempt.command?.status, 'passed', 'Consumer supervisor did not pass.');
+        assert.equal(attempt.command.exitCode, 0);
+        assert.equal(attempt.command.signal, null);
         validateConsumer(receipt, contract, candidate);
-        if (attempt) {
-          // The helper removes its own workspace. Remove only our empty launch
-          // root; leftovers or a replaced link remain an explicit blocker.
-          if (existsSync(attempt.tempRoot)) {
-            assert.ok(
-              lstatSync(attempt.tempRoot).isDirectory() && !lstatSync(attempt.tempRoot).isSymbolicLink(),
-              'Consumer temporary root changed.',
-            );
-            rmdirSync(attempt.tempRoot);
-          }
-          attempt.temporaryRemoved = true;
-          save(attemptPath, attempt);
-          result.consumerAttempt = reference(attemptPath);
+        // The helper removes its own workspace. Remove only our empty launch
+        // root; leftovers or a replaced link remain an explicit blocker.
+        if (existsSync(attempt.tempRoot)) {
+          assert.ok(
+            lstatSync(attempt.tempRoot).isDirectory() && !lstatSync(attempt.tempRoot).isSymbolicLink(),
+            'Consumer temporary root changed.',
+          );
+          rmdirSync(attempt.tempRoot);
         }
+        attempt.temporaryRemoved = true;
+        save(attemptPath, attempt);
+        result.consumerAttempt = reference(attemptPath);
         result.status = 'passed';
         result.qualified = true;
       }
@@ -830,9 +684,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--producer-only') options.producerOnly = true;
     else if (args[i] === '--results-dir') options.resultsDir = args[++i];
-    else if (args[i] === '--resume') options.resume = args[++i];
-    else if (args[i] === '--consumer-result') options.consumerResult = args[++i];
-    else if (args[i] === '--reconcile-consumer') options.reconcileConsumer = true;
     else if (args[i] === '--command-timeout-ms') options.timeoutMs = Number(args[++i]);
     else throw new Error(`Unknown qualification option: ${args[i]}`);
   }

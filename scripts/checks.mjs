@@ -106,12 +106,8 @@ export const RELEASE_CASES = [
     {
       file: 'dist/contributorChecks.test.js',
       titles: [
-        'consumer cancellation retains actual PID/birth and logs, and resume cannot duplicate it',
-        'external consumer join never installs twice and rejects unconfirmed owned removal',
-        'interrupted release retry preserves prior evidence and skips completed producer and pack',
-        'lost consumer completion retains a reservation, blocks duplicate launch and reconciles without producer or pack replay',
-        'reservation before launch survives an uncertain spawn and refuses automatic retry',
-        'two competing resumes release at most one checkpoint-owned test child',
+        'consumer cancellation retains actual PID/birth and logs, and the same results dir cannot relaunch it',
+        'reservation before launch survives an uncertain spawn and the same results dir refuses a retry',
       ],
     },
     {
