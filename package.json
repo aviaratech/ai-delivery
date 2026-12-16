@@ -55,8 +55,7 @@
     "checks": "node scripts/checks.mjs",
     "checks:release": "node scripts/current-qualification.mjs",
     "checks:fast": "node scripts/checks.mjs --fast",
-    "checks:producer": "node scripts/current-qualification.mjs --producer-only",
-    "checks:resume": "node scripts/current-qualification.mjs"
+    "checks:producer": "node scripts/current-qualification.mjs --producer-only"
   },
   "dependencies": {
     "@aviaratech/ai-plugin-tools": "0.1.0",

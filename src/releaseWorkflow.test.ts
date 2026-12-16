@@ -2382,32 +2382,13 @@ test('publication verification never learns a missing expected digest', () => {
   }
 });
 
-test('fresh outer resume selects and portably verifies original qualified bytes without replay', async () => {
+test('a fresh qualified result selects and portably verifies its original bytes', () => {
   const f = fixture();
   try {
-    const originalResult = readFileSync(join(f.results, 'result.json'));
     const originalArchive = readFileSync(f.archivePath);
-    const outer = join(f.directory, 'resumed-outer');
-    let commands = 0;
-    const forbidden = async () => {
-      commands++;
-      throw new Error('Completed units must not replay.');
-    };
-    const resumed = await qualification.runQualification({
-      cwd: f.source,
-      resultsDir: outer,
-      resume: join(f.results, 'checkpoint.json'),
-      checks: forbidden,
-      execute: forbidden,
-    });
-    assert.equal(resumed.qualified, true, resumed.error);
-    assert.equal(commands, 0);
-    const bundle = api.selectReleaseArtifact(outer, f.output, f.inputs, f.source);
-    assert.deepEqual(readFileSync(join(f.results, 'result.json')), originalResult);
+    const bundle = api.selectReleaseArtifact(f.results, f.output, f.inputs, f.source);
     assert.equal(bundle.records['checkpoint']?.contents, readFileSync(join(f.results, 'checkpoint.json'), 'utf8'));
-    assert.deepEqual(readFileSync(f.archivePath), originalArchive);
     rmSync(f.results, { recursive: true });
-    rmSync(outer, { recursive: true });
     assert.deepEqual(readFileSync(api.verifyReleaseArtifact(f.output, f.inputs)), originalArchive);
   } finally {
     f.cleanup();

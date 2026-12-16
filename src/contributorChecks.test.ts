@@ -487,7 +487,7 @@ test(
       const marker = join(f.base, 'module-ready');
       writeFileSync(
         join(scripts, 'checks.mjs'),
-        `export {RELEASE_CASES,confirmCommandQuiescence,errorMessage,executeCommand,safeEnvironment,treeIdentity} from ${JSON.stringify(pathToFileURL(join(repository, 'scripts/checks.mjs')).href)};import {writeFileSync} from 'node:fs';export async function runChecks(){await import('./current-qualification.mjs');writeFileSync(${JSON.stringify(marker)},'ready');throw new Error('Controlled stop before pack');}`,
+        `export {RELEASE_CASES,errorMessage,executeCommand,safeEnvironment,treeIdentity} from ${JSON.stringify(pathToFileURL(join(repository, 'scripts/checks.mjs')).href)};import {writeFileSync} from 'node:fs';export async function runChecks(){await import('./current-qualification.mjs');writeFileSync(${JSON.stringify(marker)},'ready');throw new Error('Controlled stop before pack');}`,
       );
       writeFileSync(
         join(scripts, 'current-consumer.mjs'),
@@ -1196,9 +1196,6 @@ type QualificationOptions = {
   cwd: string;
   resultsDir: string;
   producerOnly?: boolean;
-  resume?: string;
-  consumerResult?: string;
-  reconcileConsumer?: boolean;
   signal?: AbortSignal;
   checks?: (options: {
     resultsDir: string;
@@ -1486,34 +1483,6 @@ function qualificationFixture() {
   };
 }
 
-test('qualification checkpoints one producer and pack, resumes without replay, and retains immutable digests', async () => {
-  const f = qualificationFixture();
-  try {
-    const report = await qualification.runQualification({ ...f.options, producerOnly: true });
-    assert.equal(report.status, 'incomplete');
-    assert.equal(report.qualified, false);
-    assert.equal(report.exitCode, 2);
-    assert.deepEqual(f.counts(), { producers: 1, packs: 1, consumers: 0 });
-    const checkpoint = join(f.options.resultsDir, 'checkpoint.json');
-    const producer = readFileSync(join(f.options.resultsDir, 'producer/result.json'));
-    const resumed = await qualification.runQualification({
-      ...f.options,
-      resume: checkpoint,
-      resultsDir: join(f.base, 'resumed'),
-    });
-    assert.equal(resumed.qualified, true);
-    assert.equal(resumed.exitCode, 0);
-    assert.deepEqual(f.counts(), { producers: 1, packs: 1, consumers: 1 });
-    assert.deepEqual(readFileSync(join(f.options.resultsDir, 'producer/result.json')), producer);
-    await assert.rejects(
-      qualification.runQualification({ ...f.options, resume: checkpoint, resultsDir: join(f.base, 'resumed') }),
-      /Existing overall result/u,
-    );
-  } finally {
-    f.cleanup();
-  }
-});
-
 test('qualification joins producer pack release tests and consumer in order', async () => {
   const f = qualificationFixture();
   try {
@@ -1523,9 +1492,22 @@ test('qualification joins producer pack release tests and consumer in order', as
     assert.equal(f.releases(), 1);
     assert.deepEqual(f.order, ['producer', 'pack', 'release', 'consumer']);
     assert.ok(report.releaseTests);
+    await assert.rejects(qualification.runQualification(f.options), /Existing overall result/u);
   } finally {
     f.cleanup();
   }
+});
+
+test('qualification no longer accepts a resume flag', () => {
+  const run = spawnSync(
+    process.execPath,
+    [join(repository, 'scripts/current-qualification.mjs'), '--resume', 'checkpoint.json'],
+    {
+      encoding: 'utf8',
+    },
+  );
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /Unknown qualification option: --resume/u);
 });
 
 test('producer-only omits release and consumer proof', async () => {
@@ -1535,154 +1517,6 @@ test('producer-only omits release and consumer proof', async () => {
     assert.equal(f.releases(), 0);
     assert.match(report.omitted.join(' '), /release/u);
     assert.equal(report.releaseTests, undefined);
-  } finally {
-    f.cleanup();
-  }
-});
-
-test('resume reuses compatible completed release proof', async () => {
-  const f = qualificationFixture();
-  try {
-    const first = await qualification.runQualification(f.options);
-    assert.ok(first.releaseTests);
-    const original = readFileSync(first.releaseTests.path);
-    const resumed = await qualification.runQualification({
-      ...f.options,
-      resume: join(f.options.resultsDir, 'checkpoint.json'),
-      resultsDir: join(f.base, 'outer-reuse'),
-    });
-    assert.equal(resumed.qualified, true, resumed.error);
-    assert.deepEqual(resumed.releaseTests, first.releaseTests);
-    assert.deepEqual(readFileSync(first.releaseTests.path), original);
-    assert.equal(f.releases(), 1);
-    assert.deepEqual(f.counts(), { producers: 1, packs: 1, consumers: 1 });
-  } finally {
-    f.cleanup();
-  }
-});
-
-test('uncertain release attempt blocks a duplicate launch through fresh outer results', async () => {
-  const f = qualificationFixture();
-  try {
-    await qualification.runQualification({ ...f.options, producerOnly: true });
-    f.releaseHook(async () => {
-      throw new Error('fictional lost release response');
-    });
-    const resume = join(f.options.resultsDir, 'checkpoint.json');
-    const first = await qualification.runQualification({
-      ...f.options,
-      resume,
-      resultsDir: join(f.base, 'release-lost'),
-    });
-    assert.match(first.error!, /lost release/u);
-    const second = await qualification.runQualification({
-      ...f.options,
-      resume,
-      resultsDir: join(f.base, 'release-uncertain'),
-    });
-    assert.match(second.error!, /Unresolved release/u);
-    assert.equal(f.releases(), 1);
-    assert.deepEqual(f.counts(), { producers: 1, packs: 1, consumers: 0 });
-  } finally {
-    f.cleanup();
-  }
-});
-
-test(
-  'interrupted release retry preserves prior evidence and skips completed producer and pack',
-  { tags: ['release'] },
-  async () => {
-    const f = qualificationFixture();
-    try {
-      await qualification.runQualification({ ...f.options, producerOnly: true });
-      const controller = new AbortController();
-      const sentinel = join(f.base, 'unrelated');
-      writeFileSync(sentinel, 'preserve');
-      f.releaseHook(async ({ resultsDir, signal }) =>
-        checks.executeCommand(
-          [process.execPath, '-e', "console.log('controlled release started');setInterval(()=>{},1000)"],
-          {
-            cwd: f.cwd,
-            env: checks.safeEnvironment({}),
-            directory: join(resultsDir, 'tests'),
-            ...(signal ? { signal } : {}),
-            progress: (partial) => {
-              if ((partial as CommandResult).observedProcesses?.length) controller.abort();
-            },
-          },
-        ),
-      );
-      const resume = join(f.options.resultsDir, 'checkpoint.json');
-      const interrupted = await qualification.runQualification({
-        ...f.options,
-        resume,
-        signal: controller.signal,
-        resultsDir: join(f.base, 'release-interrupted'),
-      });
-      assert.equal(interrupted.status, 'cancelled');
-      const attemptPath = join(f.options.resultsDir, 'release-tests-attempt.json');
-      const old = readFileSync(attemptPath);
-      const prior = JSON.parse(old.toString()) as {
-        directory: string;
-        receipt: { path: string };
-        command: CommandResult;
-      };
-      assert.equal(prior.command.cleanupConfirmed, true);
-      assert.ok(prior.command.observedProcesses?.length);
-      const receipt = readFileSync(prior.receipt.path);
-      f.releaseHook(async () => {});
-      const retried = await qualification.runQualification({
-        ...f.options,
-        resume,
-        resultsDir: join(f.base, 'release-retry'),
-      });
-      assert.equal(retried.qualified, true, retried.error);
-      assert.deepEqual(readFileSync(join(prior.directory, 'retired-attempt.json')), old);
-      assert.deepEqual(readFileSync(prior.receipt.path), receipt);
-      assert.equal(readFileSync(sentinel, 'utf8'), 'preserve');
-      assert.equal(f.releases(), 2);
-      assert.deepEqual(f.counts(), { producers: 1, packs: 1, consumers: 1 });
-      const uninterrupted = qualificationFixture();
-      try {
-        assert.equal((await qualification.runQualification(uninterrupted.options)).qualified, true);
-        assert.deepEqual(uninterrupted.order, ['producer', 'pack', 'release', 'consumer']);
-      } finally {
-        uninterrupted.cleanup();
-      }
-    } finally {
-      f.cleanup();
-    }
-  },
-);
-
-test('two competing resumes release at most one checkpoint-owned test child', { tags: ['release'] }, async () => {
-  const f = qualificationFixture();
-  try {
-    await qualification.runQualification({ ...f.options, producerOnly: true });
-    let started!: () => void, complete!: () => void;
-    const start = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    const gate = new Promise<void>((resolve) => {
-      complete = resolve;
-    });
-    f.releaseHook(async () => {
-      started();
-      await gate;
-    });
-    const resume = join(f.options.resultsDir, 'checkpoint.json');
-    const first = qualification.runQualification({ ...f.options, resume, resultsDir: join(f.base, 'race-a') });
-    await Promise.race([
-      start,
-      first.then(() => {
-        throw new Error('Release stage never started.');
-      }),
-    ]);
-    const second = await qualification.runQualification({ ...f.options, resume, resultsDir: join(f.base, 'race-b') });
-    complete();
-    assert.equal((await first).qualified, true);
-    assert.match(second.error!, /Unresolved release/u);
-    assert.equal(f.releases(), 1);
   } finally {
     f.cleanup();
   }
@@ -1704,42 +1538,12 @@ test('producer byte inventory rejects a same-length ignored build change before 
   }
 });
 
-test('resume rejects changed generated bytes and missing retained producer member hashes', async () => {
-  for (const change of ['bytes', 'missing-digest']) {
-    const f = qualificationFixture();
-    try {
-      if (change === 'missing-digest')
-        f.mutate((report) => {
-          const inventory = report.inventory as { files: { sha256?: string }[] };
-          const first = inventory.files[0];
-          assert.ok(first, 'Synthetic producer inventory must contain a member.');
-          delete first.sha256;
-        });
-      const produced = await qualification.runQualification({ ...f.options, producerOnly: true });
-      if (change === 'bytes') {
-        assert.equal(produced.status, 'incomplete');
-        writeFileSync(join(f.cwd, 'dist/generated.js'), 'replaced');
-        const resumed = await qualification.runQualification({
-          ...f.options,
-          resume: join(f.options.resultsDir, 'checkpoint.json'),
-          resultsDir: join(f.base, 'changed-bytes'),
-        });
-        assert.match(resumed.error!, /Archive bytes differ|freshness join is incomplete/u);
-      } else assert.equal(produced.status, 'failed');
-      assert.deepEqual(f.counts(), { producers: 1, packs: 1, consumers: 0 });
-    } finally {
-      f.cleanup();
-    }
-  }
-});
-
 test(
-  'consumer cancellation retains actual PID/birth and logs, and resume cannot duplicate it',
+  'consumer cancellation retains actual PID/birth and logs, and the same results dir cannot relaunch it',
   { tags: ['release'] },
   async () => {
     const f = qualificationFixture();
     try {
-      await qualification.runQualification({ ...f.options, producerOnly: true });
       const controller = new AbortController();
       let launches = 0;
       const execute: NonNullable<QualificationOptions['execute']> = async (_command, options) => {
@@ -1755,13 +1559,10 @@ test(
           },
         );
       };
-      const resume = join(f.options.resultsDir, 'checkpoint.json');
       const report = await qualification.runQualification({
         ...f.options,
         execute,
-        resume,
         signal: controller.signal,
-        resultsDir: join(f.base, 'cancelled-consumer'),
       });
       assert.equal(report.status, 'cancelled');
       const attempt = JSON.parse(readFileSync(join(f.options.resultsDir, 'consumer-attempt.json'), 'utf8')) as {
@@ -1774,13 +1575,7 @@ test(
       assert.equal(attempt.command.cleanupConfirmed, true);
       assert.ok(attempt.command.observedProcesses!.every((row) => row.birth.length > 0));
       assert.ok(existsSync(attempt.tempRoot));
-      const retried = await qualification.runQualification({
-        ...f.options,
-        execute,
-        resume,
-        resultsDir: join(f.base, 'blocked-retry'),
-      });
-      assert.equal(retried.qualified, false);
+      await assert.rejects(qualification.runQualification({ ...f.options, execute }), /Existing overall result/u);
       assert.equal(launches, 1);
       assert.deepEqual(f.counts(), { producers: 1, packs: 1, consumers: 0 });
     } finally {
@@ -1790,100 +1585,18 @@ test(
 );
 
 test(
-  'lost consumer completion retains a reservation, blocks duplicate launch and reconciles without producer or pack replay',
+  'reservation before launch survives an uncertain spawn and the same results dir refuses a retry',
   { tags: ['release'] },
   async () => {
     const f = qualificationFixture();
     try {
-      await qualification.runQualification({ ...f.options, producerOnly: true });
-      const resume = join(f.options.resultsDir, 'checkpoint.json');
-      const contract = JSON.parse(
-        readFileSync(join(f.options.resultsDir, 'contract.json'), 'utf8'),
-      ) as SyntheticContract;
-      const fictionalReceipt = await f.consume(contract, { authorizeInstall: true });
-      let launches = 0;
-      const execute: NonNullable<QualificationOptions['execute']> = async (command, options) => {
-        launches++;
-        const resultPath = command[3];
-        assert.ok(resultPath, 'Synthetic consumer requires a result path.');
-        // A real credential-free child writes fictional application evidence.
-        // Withhold terminal supervisor transport after its actual quiescent exit.
-        const code =
-          "const fs=require('node:fs');setTimeout(()=>fs.writeFileSync(process.argv[1],process.argv[2]),200)";
-        const completed = await checks.executeCommand(
-          [process.execPath, '-e', code, resultPath, JSON.stringify(fictionalReceipt)],
-          {
-            ...options,
-            progress: (partial) => {
-              if (!(partial as { completedAt?: string }).completedAt) options.progress?.(partial);
-            },
-          },
-        );
-        assert.equal(completed.cleanupConfirmed, true);
-        throw new Error('fictional controller lost terminal consumer response');
-      };
-      const lost = await qualification.runQualification({
-        ...f.options,
-        execute,
-        resume,
-        resultsDir: join(f.base, 'lost-response'),
-      });
-      assert.equal(lost.qualified, false);
-      const attemptPath = join(f.options.resultsDir, 'consumer-attempt.json');
-      const attempt = JSON.parse(readFileSync(attemptPath, 'utf8')) as { status: string; command: CommandResult };
-      assert.equal(attempt.status, 'running');
-      assert.ok(attempt.command.observedProcesses!.length > 0);
-      const blocked = await qualification.runQualification({
-        ...f.options,
-        execute,
-        resume,
-        resultsDir: join(f.base, 'unreconciled'),
-      });
-      assert.match(blocked.error!, /Unresolved consumer attempt/u);
-      const reconciled = await qualification.runQualification({
-        ...f.options,
-        execute,
-        resume,
-        reconcileConsumer: true,
-        resultsDir: join(f.base, 'reconciled'),
-      });
-      assert.equal(reconciled.qualified, true);
-      assert.equal(launches, 1);
-      assert.deepEqual(f.counts(), { producers: 1, packs: 1, consumers: 1 });
-      assert.equal((JSON.parse(readFileSync(attemptPath, 'utf8')) as { status: string }).status, 'reconciled');
-    } finally {
-      f.cleanup();
-    }
-  },
-);
-
-test(
-  'reservation before launch survives an uncertain spawn and refuses automatic retry',
-  { tags: ['release'] },
-  async () => {
-    const f = qualificationFixture();
-    try {
-      await qualification.runQualification({ ...f.options, producerOnly: true });
       let launches = 0;
       const execute: NonNullable<QualificationOptions['execute']> = async () => {
         launches++;
         throw new Error('fictional spawn response unknown');
       };
-      const resume = join(f.options.resultsDir, 'checkpoint.json');
-      await qualification.runQualification({
-        ...f.options,
-        execute,
-        resume,
-        resultsDir: join(f.base, 'uncertain-launch'),
-      });
-      const blocked = await qualification.runQualification({
-        ...f.options,
-        execute,
-        resume,
-        reconcileConsumer: true,
-        resultsDir: join(f.base, 'uncertain-retry'),
-      });
-      assert.match(blocked.error!, /launch identity is unavailable/u);
+      await qualification.runQualification({ ...f.options, execute });
+      await assert.rejects(qualification.runQualification({ ...f.options, execute }), /Existing overall result/u);
       assert.equal(launches, 1);
       assert.deepEqual(f.counts(), { producers: 1, packs: 1, consumers: 0 });
     } finally {
@@ -1927,103 +1640,6 @@ for (const mutation of ['zero-selection', 'counts', 'skip', 'inventory', 'comman
       const report = await qualification.runQualification(f.options);
       assert.equal(report.qualified, false);
       assert.equal(report.status, 'failed');
-      assert.equal(f.counts().consumers, 0);
-    } finally {
-      f.cleanup();
-    }
-  });
-}
-
-for (const mutation of ['wrong-head', 'producer-digest', 'archive-digest', 'contract-digest']) {
-  test(`resume rejects ${mutation} without replaying any process`, async () => {
-    const f = qualificationFixture();
-    try {
-      await qualification.runQualification({ ...f.options, producerOnly: true });
-      const checkpoint = join(f.options.resultsDir, 'checkpoint.json');
-      if (mutation === 'wrong-head')
-        execFileSync(
-          'git',
-          [
-            '-c',
-            'user.name=Fictional fixture',
-            '-c',
-            'user.email=fixture@example.invalid',
-            '-c',
-            'core.hooksPath=/dev/null',
-            'commit',
-            '--allow-empty',
-            '-qm',
-            'different head same tree',
-          ],
-          { cwd: f.cwd },
-        );
-      if (mutation === 'producer-digest') writeFileSync(join(f.options.resultsDir, 'producer/result.json'), '{}');
-      if (mutation === 'archive-digest') writeFileSync(join(f.options.resultsDir, 'pack/fictional.tgz'), 'changed');
-      if (mutation === 'contract-digest') {
-        const value = JSON.parse(readFileSync(checkpoint, 'utf8')) as { contractSha256: string };
-        value.contractSha256 = '0'.repeat(64);
-        writeFileSync(checkpoint, JSON.stringify(value));
-      }
-      const resumed = await qualification.runQualification({
-        ...f.options,
-        resume: checkpoint,
-        resultsDir: join(f.base, 'resume-bad'),
-      });
-      assert.equal(resumed.status, 'failed');
-      assert.equal(resumed.qualified, false);
-      assert.deepEqual(f.counts(), { producers: 1, packs: 1, consumers: 0 });
-    } finally {
-      f.cleanup();
-    }
-  });
-}
-
-test(
-  'external consumer join never installs twice and rejects unconfirmed owned removal',
-  { tags: ['release'] },
-  async () => {
-    const f = qualificationFixture();
-    try {
-      await qualification.runQualification({ ...f.options, producerOnly: true });
-      const contract = JSON.parse(
-        readFileSync(join(f.options.resultsDir, 'contract.json'), 'utf8'),
-      ) as SyntheticContract;
-      const receipt = await f.consume(contract, { authorizeInstall: true });
-      const consumerResult = join(f.base, 'external-consumer.json');
-      writeFileSync(consumerResult, JSON.stringify(receipt));
-      const resume = join(f.options.resultsDir, 'checkpoint.json');
-      const joined = await qualification.runQualification({
-        ...f.options,
-        resume,
-        consumerResult,
-        resultsDir: join(f.base, 'join'),
-      });
-      assert.equal(joined.qualified, true);
-      assert.deepEqual(f.counts(), { producers: 1, packs: 1, consumers: 1 });
-      receipt.cleanup = { quiescent: true, removed: false };
-      writeFileSync(consumerResult, JSON.stringify(receipt));
-      const bad = await qualification.runQualification({
-        ...f.options,
-        resume,
-        consumerResult,
-        resultsDir: join(f.base, 'bad-join'),
-      });
-      assert.equal(bad.qualified, false);
-      assert.match(bad.error!, /removal/u);
-    } finally {
-      f.cleanup();
-    }
-  },
-);
-
-for (const status of ['failed', 'timed-out', 'cancelled', 'cleanup-unconfirmed']) {
-  test(`actual pack ${status} cannot produce a successful checkpoint`, async () => {
-    const f = qualificationFixture();
-    try {
-      f.packFailure(status === 'cleanup-unconfirmed' ? 'passed' : status, status !== 'cleanup-unconfirmed');
-      const report = await qualification.runQualification(f.options);
-      assert.equal(report.qualified, false);
-      assert.equal(existsSync(join(f.options.resultsDir, 'checkpoint.json')), false);
       assert.equal(f.counts().consumers, 0);
     } finally {
       f.cleanup();

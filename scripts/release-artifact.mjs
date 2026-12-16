@@ -311,7 +311,7 @@ export function validateBundle(bundle, inputs) {
   };
 }
 
-/** Select the original archive from a complete fresh or compatibly resumed result.
+/** Select the original archive from a complete fresh result.
  * Selection observes a digest; only publication verification receives an accepted digest.
  * @param {string} qualification @param {string} destination @param {SelectionInputs} inputs @param {string} [cwd] */
 export function selectReleaseArtifact(qualification, destination, inputs, cwd = process.cwd()) {
