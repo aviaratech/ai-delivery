@@ -1546,7 +1546,8 @@ test(
     try {
       const controller = new AbortController();
       let launches = 0;
-      const execute: NonNullable<QualificationOptions['execute']> = async (_command, options) => {
+      const execute: NonNullable<QualificationOptions['execute']> = async (command, options) => {
+        if (command.at(-1) !== '--authorize-install') return f.options.execute!(command, options);
         launches++;
         return checks.executeCommand(
           [process.execPath, '-e', "console.log('fictional consumer started');setInterval(()=>{},1000)"],
@@ -1591,7 +1592,8 @@ test(
     const f = qualificationFixture();
     try {
       let launches = 0;
-      const execute: NonNullable<QualificationOptions['execute']> = async () => {
+      const execute: NonNullable<QualificationOptions['execute']> = async (command, options) => {
+        if (command.at(-1) !== '--authorize-install') return f.options.execute!(command, options);
         launches++;
         throw new Error('fictional spawn response unknown');
       };
