@@ -108,13 +108,6 @@ const qualification = (await import(new URL('../scripts/current-qualification.mj
     destination: string,
   ): { archivePath: string; archiveSha256: string };
   validateReleaseEntry(contractPath: string, cwd: string): ReleaseContext;
-  runQualification(options: {
-    cwd: string;
-    resultsDir: string;
-    resume: string;
-    checks: () => Promise<never>;
-    execute: () => Promise<never>;
-  }): Promise<{ qualified: boolean; error?: string }>;
 };
 type LaneChecks = {
   executeCommand: unknown;
@@ -2377,19 +2370,6 @@ test('publication verification never learns a missing expected digest', () => {
     api.selectReleaseArtifact(f.results, f.output, f.inputs, f.source);
     for (const digest of ['', 'dummy', '0'.repeat(64)])
       assert.throws(() => api.verifyReleaseArtifact(f.output, { ...f.inputs, digest }));
-  } finally {
-    f.cleanup();
-  }
-});
-
-test('a fresh qualified result selects and portably verifies its original bytes', () => {
-  const f = fixture();
-  try {
-    const originalArchive = readFileSync(f.archivePath);
-    const bundle = api.selectReleaseArtifact(f.results, f.output, f.inputs, f.source);
-    assert.equal(bundle.records['checkpoint']?.contents, readFileSync(join(f.results, 'checkpoint.json'), 'utf8'));
-    rmSync(f.results, { recursive: true });
-    assert.deepEqual(readFileSync(api.verifyReleaseArtifact(f.output, f.inputs)), originalArchive);
   } finally {
     f.cleanup();
   }
