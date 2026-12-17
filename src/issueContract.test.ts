@@ -774,42 +774,31 @@ test('merge-order and path fences do not warn fences.start-order', () => {
   assert.ok(!issueWarnings(validIssue()).some((w) => w.code === 'fences.start-order'));
 });
 
-test('contractDigest holds when ownerOk is filled and moves on any other contract edit (#451)', () => {
-  const link = 'https://github.com/aviaratech/ai/issues/7292#issuecomment-1';
-  const status = (lastUpdated: string) => ({
-    state: 'Ready' as const,
-    lastUpdated,
-    nextMilestone: 'Not started',
-    blockers: 'None',
-    latestJournal: 'None yet',
-  });
-  const body = (issue: DraftIssueData, lastUpdated: string) => renderIssueBody(issue, status(lastUpdated));
-  const read = (text: string, issue: DraftIssueData) =>
-    evaluateAgentReadiness({ body: text, points: 2, priority: 'P2', issueType: issue.issueType, title: issue.title });
+test('contractDigest holds when ownerOk is filled, moves on any other edit, and is absent for a diverged body (#451)', () => {
+  const read = (issue: DraftIssueData, stamp = '2026-12-16T15:58:42.496Z', edit = (text: string) => text) =>
+    evaluateAgentReadiness({
+      body: edit(
+        renderIssueBody(issue, {
+          state: 'Ready',
+          lastUpdated: stamp,
+          nextMilestone: 'Not started',
+          blockers: 'None',
+          latestJournal: 'None yet',
+        }),
+      ),
+      points: 2,
+      priority: 'P2',
+      issueType: issue.issueType,
+      title: issue.title,
+    });
   const b1 = IssueFields.parse({ ...builderReady(), moneyPath: true });
-  const before = read(body(b1, '2026-12-16T15:58:42.496Z'), b1);
-  assert.ok(before.contractDigest, JSON.stringify(before.failures));
-  const b2 = { ...b1, ownerOk: [link] };
-  const filled = body(b2, '2026-12-17T09:31:43.245Z');
-  assert.notEqual(filled, body(b1, '2026-12-16T15:58:42.496Z'));
-  assert.equal(read(filled, b2).contractDigest, before.contractDigest);
-  for (const edited of [
-    { ...b1, outcome: `${b1.outcome} Edited.` },
-    { ...b1, outOfScope: [...b1.outOfScope, 'One more item.'] },
-  ])
-    assert.notEqual(read(body(edited, '2026-12-16T15:58:42.496Z'), edited).contractDigest, before.contractDigest);
-});
-
-test('a body whose issue-data comment diverged has a parse failure and no contractDigest (#451)', () => {
-  const issue = IssueFields.parse(builderReady());
-  const body = renderIssueBody(issue).replace(issue.outcome, 'A hand-edited outcome.');
-  const result = evaluateAgentReadiness({
-    body,
-    points: 2,
-    priority: 'P2',
-    issueType: issue.issueType,
-    title: issue.title,
-  });
-  assert.equal(result.contractDigest, undefined);
-  assert.ok(result.failures.some((failure) => failure.code === 'body.canonical'));
+  const { contractDigest } = read(b1);
+  assert.ok(contractDigest);
+  const link = 'https://github.com/aviaratech/ai/issues/7292#issuecomment-1';
+  assert.equal(read({ ...b1, ownerOk: [link] }, '2026-12-17T09:31:43.245Z').contractDigest, contractDigest);
+  assert.notEqual(read({ ...b1, outcome: `${b1.outcome} Edited.` }).contractDigest, contractDigest);
+  assert.notEqual(read({ ...b1, outOfScope: [...b1.outOfScope, 'One more.'] }).contractDigest, contractDigest);
+  const diverged = read(b1, undefined, (text) => text.replace(b1.outcome, 'A hand-edited outcome.'));
+  assert.equal(diverged.contractDigest, undefined);
+  assert.ok(diverged.failures.some((failure) => failure.code === 'body.canonical'));
 });
