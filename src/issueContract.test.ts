@@ -794,7 +794,7 @@ test('contractDigest holds when ownerOk is filled, moves on any other edit, and 
   const b1 = IssueFields.parse({ ...builderReady(), moneyPath: true });
   const { contractDigest } = read(b1);
   assert.ok(contractDigest);
-  const link = 'https://github.com/aviaratech/ai/issues/7292#issuecomment-1';
+  const link = 'https://github.com/example/ops/issues/16#issuecomment-1';
   assert.equal(read({ ...b1, ownerOk: [link] }, '2026-12-17T09:31:43.245Z').contractDigest, contractDigest);
   assert.notEqual(read({ ...b1, outcome: `${b1.outcome} Edited.` }).contractDigest, contractDigest);
   assert.notEqual(read({ ...b1, outOfScope: [...b1.outOfScope, 'One more.'] }).contractDigest, contractDigest);
