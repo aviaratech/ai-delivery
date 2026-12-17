@@ -1,5 +1,6 @@
 import type { NativePointValue } from '../github/nativeIssueMetadata.js';
 import {
+  contractDigest,
   parseIssueBody,
   validateIssue,
   issueWarnings,
@@ -12,6 +13,8 @@ export interface AgentReadinessResult {
   failures: IssueDiagnostic[];
   warnings: IssueDiagnostic[];
   ready: boolean;
+  /** Set when the body parses: the digest an OK by hash covers, unchanged when ownerOk is filled (#451). */
+  contractDigest?: `sha256:${string}`;
 }
 /** Content validation is repository-independent; GitHub owns live eligibility. */
 export function evaluateAgentReadiness(input: {
@@ -30,12 +33,14 @@ export function evaluateAgentReadiness(input: {
   };
   let warnings: IssueDiagnostic[] = [];
   let epic = false;
+  let digest: AgentReadinessResult['contractDigest'];
   try {
     const parsed = parseIssueBody(input.body, {
       title: input.title,
       ...(input.issueType === undefined ? {} : { issueType: input.issueType }),
       ...(input.points === undefined ? {} : { points: input.points }),
     });
+    digest = contractDigest(parsed.issue);
     const result = validateIssue(parsed.issue);
     if (parsed.issue.deferral !== undefined)
       add('deferred', 'defer', 'Issue is deferred; explicitly undefer it before starting work.');
@@ -68,5 +73,10 @@ export function evaluateAgentReadiness(input: {
     );
   if (input.trackingParent)
     add('tracking-parent', 'parent', 'Dispatch an executable sub-issue instead of the tracking parent.');
-  return { failures, warnings, ready: failures.length === 0 };
+  return {
+    failures,
+    warnings,
+    ready: failures.length === 0,
+    ...(digest === undefined ? {} : { contractDigest: digest }),
+  };
 }

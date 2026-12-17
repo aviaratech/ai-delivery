@@ -15,7 +15,9 @@ import {
   issueWarnings,
   IssueValidationError,
   addedLocalPaths,
+  type DraftIssueData,
 } from './issueContract.js';
+import { evaluateAgentReadiness } from './services/agentReadinessService.js';
 import { AI_DELIVERY_MCP_TOOLS } from './mcp/index.js';
 import { builderReady } from './fixtures/builderReady.js';
 
@@ -770,4 +772,33 @@ test('merge-order and path fences do not warn fences.start-order', () => {
   ];
   assert.ok(!issueWarnings({ ...validIssue(), fences }).some((w) => w.code === 'fences.start-order'));
   assert.ok(!issueWarnings(validIssue()).some((w) => w.code === 'fences.start-order'));
+});
+
+test('contractDigest holds when ownerOk is filled, moves on any other edit, and is absent for a diverged body (#451)', () => {
+  const read = (issue: DraftIssueData, stamp = '2026-12-16T15:58:42.496Z', edit = (text: string) => text) =>
+    evaluateAgentReadiness({
+      body: edit(
+        renderIssueBody(issue, {
+          state: 'Ready',
+          lastUpdated: stamp,
+          nextMilestone: 'Not started',
+          blockers: 'None',
+          latestJournal: 'None yet',
+        }),
+      ),
+      points: 2,
+      priority: 'P2',
+      issueType: issue.issueType,
+      title: issue.title,
+    });
+  const b1 = IssueFields.parse({ ...builderReady(), moneyPath: true });
+  const { contractDigest } = read(b1);
+  assert.ok(contractDigest);
+  const link = 'https://github.com/example/ops/issues/16#issuecomment-1';
+  assert.equal(read({ ...b1, ownerOk: [link] }, '2026-12-17T09:31:43.245Z').contractDigest, contractDigest);
+  assert.notEqual(read({ ...b1, outcome: `${b1.outcome} Edited.` }).contractDigest, contractDigest);
+  assert.notEqual(read({ ...b1, outOfScope: [...b1.outOfScope, 'One more.'] }).contractDigest, contractDigest);
+  const diverged = read(b1, undefined, (text) => text.replace(b1.outcome, 'A hand-edited outcome.'));
+  assert.equal(diverged.contractDigest, undefined);
+  assert.ok(diverged.failures.some((failure) => failure.code === 'body.canonical'));
 });

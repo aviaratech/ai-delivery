@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { digestValue } from './delivery/common.js';
 import { DeliveryError } from './errors.js';
 
 export const ISSUE_CONTRACT_VERSION = 'ai-delivery.issue@1' as const;
@@ -176,6 +177,12 @@ const hint = (code: string, field: string, fixHint: string): IssueDiagnostic => 
   fixHint,
   message: fixHint,
 });
+
+/** What an OK by hash covers: the parsed issue-data without `ownerOk`, so linking the OK comment leaves it unchanged (#451). */
+export function contractDigest(issue: DraftIssueData): `sha256:${string}` {
+  const { ownerOk: _ownerOk, ...rest } = issue;
+  return digestValue(rest);
+}
 
 /** A moneyPath issue owes its Owner OK until ownerOk holds an https link; its PR can't go ready before then (#361). */
 export function ownerOkOwed(issue: DraftIssueData): IssueDiagnostic | undefined {
