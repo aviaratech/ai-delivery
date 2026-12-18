@@ -2922,6 +2922,12 @@ const DirectIssueChild = z.object({
   repository_url: z.url(),
 });
 
+/** Names a child as owner/repo#number from its API repository URL, so a cross-repo link can be found and detached. */
+function childReference(repositoryUrl: string, number: number): string {
+  const repository = new URL(repositoryUrl).pathname.replace(/^\/repos\//u, '');
+  return `${repository}#${number}`;
+}
+
 async function readDirectIssueChildren(
   context: DeliveryContext,
   issueNumber: number,
@@ -2959,10 +2965,15 @@ async function readDirectIssueChildren(
         nodes.has(child.node_id)
       )
         throw new DeliveryError('Parent progress has duplicate or self-referencing child identities.');
-      for (const [value, host, path] of [
-        [child.url, 'api.github.com', `${repositoryPath}/issues/${child.number}`],
-        [child.repository_url, 'api.github.com', repositoryPath],
-        [child.html_url, 'github.com', `/${context.repo.owner}/${context.repo.repo}/issues/${child.number}`],
+      for (const [field, value, host, path] of [
+        ['url', child.url, 'api.github.com', `${repositoryPath}/issues/${child.number}`],
+        ['repository_url', child.repository_url, 'api.github.com', repositoryPath],
+        [
+          'html_url',
+          child.html_url,
+          'github.com',
+          `/${context.repo.owner}/${context.repo.repo}/issues/${child.number}`,
+        ],
       ]) {
         const url = new URL(value!);
         if (
@@ -2975,7 +2986,9 @@ async function readDirectIssueChildren(
           url.hash ||
           url.pathname.toLowerCase() !== path!.toLowerCase()
         )
-          throw new DeliveryError('Parent progress child repository or issue-number identity disagrees.');
+          throw new DeliveryError(
+            `Parent progress child ${childReference(child.repository_url, child.number)} has a ${field} that does not match ${context.repo.owner}/${context.repo.repo}#${child.number}; detach it from #${issueNumber} or link only children in ${context.repo.owner}/${context.repo.repo}.`,
+          );
       }
       numbers.add(child.number);
       ids.add(child.id);

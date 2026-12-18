@@ -581,3 +581,25 @@ test('MCP explicit native metadata still updates and configured-value refusals w
     await api.close();
   }
 });
+
+test('a sub-issue in another repository is named with its failing field and the next step', async () => {
+  const f = fixture();
+  f.context.clients.rest.issues.listSubIssues = (async () => ({
+    data: [
+      {
+        id: 150,
+        node_id: 'ISSUE150',
+        number: 150,
+        state: 'closed',
+        url: 'https://api.github.com/repos/other/tracker/issues/150',
+        repository_url: 'https://api.github.com/repos/other/tracker',
+        html_url: 'https://github.com/other/tracker/issues/150',
+      },
+    ],
+  })) as unknown as typeof f.context.clients.rest.issues.listSubIssues;
+  const api = await caller('dispatch');
+  await assert.rejects(
+    api.call('issue_info', { issueNumber: 17 }),
+    /other\/tracker#150 has a url that does not match example\/widget#150; detach it from #17 or link only children in example\/widget\./u,
+  );
+});
