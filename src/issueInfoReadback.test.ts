@@ -600,6 +600,6 @@ test('a sub-issue in another repository is named with its failing field and the 
   const api = await caller('dispatch');
   await assert.rejects(
     api.call('issue_info', { issueNumber: 17 }),
-    /other\/tracker#150 has a url outside example\/widget\. Detach it from #17, or link only children in example\/widget\./u,
+    /other\/tracker#150 has a url that does not match example\/widget#150; detach it from #17 or link only children in example\/widget\./u,
   );
 });

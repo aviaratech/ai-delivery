@@ -2987,7 +2987,7 @@ async function readDirectIssueChildren(
           url.pathname.toLowerCase() !== path!.toLowerCase()
         )
           throw new DeliveryError(
-            `Parent progress child ${childReference(child.repository_url, child.number)} has a ${field} outside ${context.repo.owner}/${context.repo.repo}. Detach it from #${issueNumber}, or link only children in ${context.repo.owner}/${context.repo.repo}.`,
+            `Parent progress child ${childReference(child.repository_url, child.number)} has a ${field} that does not match ${context.repo.owner}/${context.repo.repo}#${child.number}; detach it from #${issueNumber} or link only children in ${context.repo.owner}/${context.repo.repo}.`,
           );
       }
       numbers.add(child.number);
