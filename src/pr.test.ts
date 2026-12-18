@@ -619,6 +619,31 @@ describe('remote GitHub lifecycle', () => {
     await assert.rejects(publishPr(context, { issueNumber: 17, dryRun: true }), /author/u);
   });
 
+  it('tells a non-closing PR on a closed issue to open a new issue', async () => {
+    const { context } = fixture();
+    const get = context.clients.rest.issues.get;
+    context.clients.rest.issues.get = (async (...args: Parameters<typeof get>) => {
+      const response = await get(...args);
+      return { ...response, data: { ...response.data, state: 'closed' } };
+    }) as typeof get;
+    await assert.rejects(
+      publishPr(context, { issueNumber: 17, nonClosing: true, dryRun: true }),
+      /#17 is closed.*open a new issue.*a revert gets its own.*without nonClosing/u,
+    );
+  });
+  it('keeps the canonical-open refusal for a malformed non-closing reference issue', async () => {
+    const { context } = fixture();
+    const get = context.clients.rest.issues.get;
+    context.clients.rest.issues.get = (async (...args: Parameters<typeof get>) => {
+      const response = await get(...args);
+      return { ...response, data: { ...response.data, html_url: 'https://github.com/example/other/issues/17' } };
+    }) as typeof get;
+    await assert.rejects(
+      publishPr(context, { issueNumber: 17, nonClosing: true, dryRun: true }),
+      /exact canonical OPEN issue/u,
+    );
+  });
+
   it('refuses a non-default PR base before publication', async () => {
     const { context } = fixture();
     await assert.rejects(publishPr(context, { issueNumber: 17, baseBranch: 'release' }), /default branch/u);

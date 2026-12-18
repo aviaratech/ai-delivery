@@ -244,6 +244,10 @@ function pageCursor(connection: { pageInfo?: { hasNextPage: boolean; endCursor: 
 }
 async function openReferenceIssue(context: DeliveryContext, issueNumber: number) {
   const issue = (await context.clients.rest.issues.get({ ...context.repo, issue_number: issueNumber })).data;
+  if (issue.number === issueNumber && !('pull_request' in issue) && issue.state === 'closed')
+    throw new DeliveryError(
+      `Issue #${issueNumber} is closed, so a non-closing PR cannot reference it: open a new issue for this change (a revert gets its own) and call without nonClosing.`,
+    );
   if (
     issue.number !== issueNumber ||
     'pull_request' in issue ||
