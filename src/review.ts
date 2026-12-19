@@ -402,8 +402,14 @@ async function readGitHubPrPaths(
     claimed &&
     digestValue([...new Set(claimed.filter((path) => current.has(path) || !renamed.has(path)))].sort()) !==
       digestValue(files.sort())
-  )
-    throw new DeliveryError('Independent review scope differs from the canonical remote rename inventory.');
+  ) {
+    const missing = files.filter((path) => !claimed.includes(path));
+    const more = missing.length > 10 ? ` and ${missing.length - 10} more` : '';
+    throw new DeliveryError(
+      'scope.changedPaths must list every file in the PR and no other, delta reviews included.' +
+        (missing.length ? ` Missing: ${missing.slice(0, 10).join(', ')}${more}.` : ''),
+    );
+  }
   return files.sort();
 }
 
