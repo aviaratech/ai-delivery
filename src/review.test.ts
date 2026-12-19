@@ -73,11 +73,25 @@ test('formal review normalizes unsorted duplicate and canonical rename-old paths
       prNumber: 19,
       dryRun: true,
     });
-    for (const paths of [['old.ts'], ['change.ts', 'unknown.ts']])
-      await assert.rejects(
+    const refusal = 'scope.changedPaths must list every file in the PR and no other, delta reviews included.';
+    const refuses = (paths: string[], message: string) =>
+      assert.rejects(
         submitReview({ context: state.context, artifact: make(paths), issueNumber: 17, prNumber: 19, dryRun: true }),
-        /scope/u,
+        { message },
       );
+    await refuses(['old.ts'], `${refusal} Missing: change.ts.`);
+    await refuses(['change.ts', 'unknown.ts'], refusal);
+
+    const names = Array.from({ length: 12 }, (_, index) => `f${String(index + 1).padStart(2, '0')}.ts`);
+    const pulls = state.context.clients.rest.pulls;
+    const get = pulls.get;
+    pulls.get = (async (...args: Parameters<typeof get>) => ({
+      data: { ...(await get(...args)).data, changed_files: names.length },
+    })) as typeof get;
+    pulls.listFiles = (async () => ({
+      data: names.map((filename) => ({ filename })),
+    })) as unknown as typeof pulls.listFiles;
+    await refuses(['f01.ts'], `${refusal} Missing: ${names.slice(1, 11).join(', ')} and 1 more.`);
     assert.equal(state.created, 0);
   } finally {
     rmSync(state.root, { recursive: true, force: true });
