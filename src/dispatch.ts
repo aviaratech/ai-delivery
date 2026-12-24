@@ -70,13 +70,7 @@ export function resumedIssueUpdate(input: Record<string, unknown>): UpdateIssueI
   } = input;
   return { ...fields, issueNumber: requiredNumber({ issueNumber }, 'issueNumber') } as UpdateIssueInput;
 }
-export async function contextFor(
-  input: ExecutionContext,
-  commandName: string,
-  role: 'author' | 'reviewer' = 'author',
-  readPageLimit?: number,
-  requireWritableProject?: boolean,
-) {
+export async function contextFor(input: ExecutionContext, commandName: string, role: 'author' | 'reviewer' = 'author') {
   const settings =
     input.settings ??
     (await loadDeliverySettings(
@@ -109,8 +103,6 @@ export async function contextFor(
     ...(input.repo === undefined ? {} : { repository: input.repo }),
     ...(input.personalAuth === undefined ? {} : { personalAuth: input.personalAuth }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
-    ...(readPageLimit === undefined ? {} : { readPageLimit }),
-    ...(requireWritableProject === undefined ? {} : { requireWritableProject }),
   });
 }
 /** GitHub owns branch linkage; hosts own worktree preparation. */

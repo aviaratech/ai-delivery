@@ -36,8 +36,3 @@ export function gitExitCode(cwd: string, ...args: string[]): number {
 export function gitCommonDir(cwd: string): string {
   return realpathSync(resolve(cwd, git(cwd, 'rev-parse', '--git-common-dir')));
 }
-
-export function changedPaths(cwd: string, baseSha: string, headSha: string): string[] {
-  const output = git(cwd, 'diff', '--no-ext-diff', '--no-textconv', '--name-only', '-z', baseSha, headSha);
-  return output.split('\0').filter(Boolean).sort();
-}

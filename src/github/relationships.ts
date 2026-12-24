@@ -330,12 +330,10 @@ export async function hasNativeSubIssues({
   issueNumber,
   repo,
   rest,
-  requireComplete = false,
 }: {
   issueNumber: number;
   repo: RepoCoordinates;
   rest: Octokit;
-  requireComplete?: boolean;
 }): Promise<boolean> {
   const response = await rest.issues.listSubIssues({
     issue_number: issueNumber,
@@ -343,34 +341,6 @@ export async function hasNativeSubIssues({
     per_page: 1,
     repo: repo.repo,
   });
-  if (requireComplete) {
-    if (
-      !Array.isArray(response.data) ||
-      response.data.length > 1 ||
-      (response.data.length === 0 && response.headers?.link)
-    )
-      throw new CLIError('Native child existence evidence is incomplete.');
-    for (const child of response.data) {
-      const parsed = z
-        .object({
-          number: z.number().int().positive().safe(),
-          node_id: z.string().min(1),
-          id: z.number().int().positive().safe(),
-          html_url: z.string().url(),
-        })
-        .safeParse(child);
-      if (!parsed.success || 'pull_request' in child) throw new CLIError('Native child identity is unreadable.');
-      const url = new URL(parsed.data.html_url);
-      if (
-        url.protocol !== 'https:' ||
-        url.hostname !== 'github.com' ||
-        url.search ||
-        url.hash ||
-        !new RegExp(`^/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/${String(parsed.data.number)}$`, 'u').test(url.pathname)
-      )
-        throw new CLIError('Native child identity is unreadable.');
-    }
-  }
   return response.data.length > 0;
 }
 
