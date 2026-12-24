@@ -184,6 +184,19 @@ test('short child pages with next links contribute to one complete direct rollup
   assert.deepEqual(f.childPages, [1, 2]);
 });
 
+for (const page of [1, 2])
+  test(`HTTP409 on child page ${page} refuses complete progress and numeric child listing`, async () => {
+    const f = rollupFixture();
+    f.controls.failedPage = page;
+    f.controls.links.set(
+      1,
+      '<https://api.github.com/repos/example/widget/issues/17/sub_issues?per_page=100&page=2>; rel="next"',
+    );
+    await assert.rejects(f.read, /child page unavailable/u);
+    await assert.rejects(() => listIssueSubissues(f.context, 17), /child page unavailable/u);
+    assert.deepEqual(f.writes, []);
+  });
+
 test('explicitly unset Points and established missing status remain unavailable', async () => {
   const f = rollupFixture();
   f.points.set(19, null);
