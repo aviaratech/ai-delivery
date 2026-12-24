@@ -1009,23 +1009,8 @@ test('native field pagination fails closed on a repeated nonadvancing page', asy
   await assert.rejects(issue.listIssues(context, {}), /repeated a pagination page/u);
 });
 
-test.each([
-  ['catalog', 'list'],
-  ['values', 'list'],
-  ['catalog', 'ready'],
-  ['values', 'ready'],
-  ['catalog', 'capacity'],
-  ['values', 'capacity'],
-] as const)('reconciliation bounds native %s through %s reads', async (collection, entry) => {
+test.each(['catalog', 'values'] as const)('reconciliation bounds native %s reads', async (collection) => {
   const { context } = listingFixture();
-  Object.assign(context, { readPageLimit: 20 });
-  if (entry === 'ready')
-    context.clients.rest.issues.listSubIssues = (async (input: Record<string, unknown>) => {
-      assert.equal(input.owner, 'example');
-      assert.equal(input.repo, 'widget');
-      assert.equal(input.issue_number, 17);
-      return { data: [] };
-    }) as unknown as typeof context.clients.rest.issues.listSubIssues;
   context.clients.rest.issues.get = (async () => ({
     data: {
       number: 17,
@@ -1036,11 +1021,10 @@ test.each([
       html_url: 'https://github.com/example/widget/issues/17',
     },
   })) as typeof context.clients.rest.issues.get;
-  if (entry === 'capacity')
-    context.config = {
-      ...context.config,
-      wipLimits: [{ repository: 'example/widget', name: 'Native', match: { field: 'Estimate', value: '4' }, limit: 2 }],
-    };
+  context.config = {
+    ...context.config,
+    wipLimits: [{ repository: 'example/widget', name: 'Native', match: { field: 'Estimate', value: '4' }, limit: 2 }],
+  };
   const originalGraphql = context.clients.graphql;
   context.clients.graphql = (async (query: string, variables?: Record<string, unknown>) => {
     const response = await originalGraphql(query, variables);
@@ -1070,18 +1054,10 @@ test.each([
             }),
     };
   }) as typeof context.clients.rest.request;
-  const operation =
-    entry === 'list'
-      ? issue.listIssues(context, {})
-      : entry === 'ready'
-        ? issue.readyCheck(context, 17)
-        : issue.assertIssueStartCapacity(context, 17);
-  await assert.rejects(operation, (error: unknown) => {
-    assert.ok(error instanceof Error);
-    assert.equal(error.name, 'CollectionLimitError');
-    assert.equal(Reflect.get(error, 'pagesRequested'), 20);
-    return true;
-  });
+  await assert.rejects(
+    issue.assertIssueStartCapacity(context, 17),
+    /WIP capacity native field pagination is incomplete\./u,
+  );
   assert.equal(requests, 20);
 });
 
@@ -1107,33 +1083,6 @@ test('reconciliation bounds blocker pages and binds their source issue', async (
     assert.ok(error instanceof Error);
     assert.equal(error.name, 'CollectionLimitError');
     assert.equal(Reflect.get(error, 'pagesRequested'), 20);
-    return true;
-  });
-  assert.equal(requests, 20);
-});
-
-test('reconciliation WIP guards bound their label catalog', async () => {
-  const { context } = listingFixture();
-  Object.assign(context, { readPageLimit: 20 });
-  context.config = {
-    ...context.config,
-    wipLimits: [{ repository: 'example/widget', name: 'Urgent', match: { label: 'urgent' }, limit: 2 }],
-  };
-  let requests = 0;
-  context.clients.rest.issues.listLabelsForRepo = (async () => {
-    requests++;
-    return {
-      data:
-        requests > 20
-          ? []
-          : Array.from({ length: 100 }, (_, index) => ({
-              name: index === 0 && requests === 1 ? 'urgent' : `label-${String(requests)}-${String(index)}`,
-            })),
-    };
-  }) as typeof context.clients.rest.issues.listLabelsForRepo;
-  await assert.rejects(issue.assertIssueStartCapacity(context, 17), (error: unknown) => {
-    assert.ok(error instanceof Error);
-    assert.equal(error.name, 'CollectionLimitError');
     return true;
   });
   assert.equal(requests, 20);

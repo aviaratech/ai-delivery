@@ -263,17 +263,8 @@ async function openReferenceIssue(context: DeliveryContext, issueNumber: number)
   return issue;
 }
 type RemotePr = Awaited<ReturnType<typeof getPr>>;
-function sameReferencePr(before: RemotePr, after: RemotePr, expectedMerge = false) {
-  if (
-    expectedMerge
-      ? before.state !== 'open' ||
-        before.draft ||
-        before.merged ||
-        after.state !== 'closed' ||
-        after.draft ||
-        !after.merged
-      : before.state !== after.state || before.draft !== after.draft || before.merged !== after.merged
-  )
+function sameReferencePr(before: RemotePr, after: RemotePr) {
+  if (before.state !== after.state || before.draft !== after.draft || before.merged !== after.merged)
     throw new DeliveryError('Non-closing PR state/draft/merged readback drifted; reconcile read-only.');
   if (
     before.node_id !== after.node_id ||
@@ -1052,17 +1043,15 @@ function emptyRulePage(response: { status: number; data: unknown; headers: { lin
   return completeRulePage(response) && Array.isArray(response.data) && response.data.length === 0;
 }
 
-function branchRuleSources(context: PrReadContext, base: string, control?: { signal: AbortSignal }) {
+function branchRuleSources(context: PrReadContext, base: string) {
   return Promise.allSettled([
     context.clients.rest.request('GET /repos/{owner}/{repo}/rules/branches/{branch}', {
       ...context.repo,
       branch: base,
-      ...(control === undefined ? {} : { request: { signal: control.signal } }),
     }),
     context.clients.rest.request('GET /repos/{owner}/{repo}/branches/{branch}/protection', {
       ...context.repo,
       branch: base,
-      ...(control === undefined ? {} : { request: { signal: control.signal } }),
     }),
   ]);
 }
@@ -1071,7 +1060,6 @@ async function corroborateClassicProtectionAbsence(
   context: PrReadContext,
   base: string,
   [rulesetResult, protectionResult]: Awaited<ReturnType<typeof branchRuleSources>>,
-  control?: { signal: AbortSignal; checkResources: () => Promise<void> },
 ) {
   let confirmedUnprotected = false;
   let confirmedRulesetOnly = false;
@@ -1083,19 +1071,16 @@ async function corroborateClassicProtectionAbsence(
   ) {
     // A generic/permission 404 is never absence. Corroborate the named branch,
     // selected author's write access, and all repository/parent rulesets.
-    const parameters = { ...context.repo, ...(control === undefined ? {} : { request: { signal: control.signal } }) };
     const [repository, branch, rulesets] = await Promise.allSettled([
-      context.clients.rest.request('GET /repos/{owner}/{repo}', parameters),
-      context.clients.rest.request('GET /repos/{owner}/{repo}/branches/{branch}', { ...parameters, branch: base }),
+      context.clients.rest.request('GET /repos/{owner}/{repo}', { ...context.repo }),
+      context.clients.rest.request('GET /repos/{owner}/{repo}/branches/{branch}', { ...context.repo, branch: base }),
       context.clients.rest.request('GET /repos/{owner}/{repo}/rulesets', {
-        ...parameters,
+        ...context.repo,
         includes_parents: true,
         per_page: 100,
         page: 1,
       }),
     ]);
-    await control?.checkResources();
-    control?.signal.throwIfAborted();
     if (repository.status === 'fulfilled' && branch.status === 'fulfilled' && rulesets.status === 'fulfilled') {
       const repoData = repository.value.data as {
         full_name?: string;
@@ -1162,8 +1147,6 @@ async function corroborateClassicProtectionAbsence(
 async function routeAuthor(
   context: DeliveryContext,
   purpose: 'development' | 'publication',
-  check: () => Promise<void> = async () => {},
-  signal?: AbortSignal,
 ): Promise<ReviewRoutePreflight['author']> {
   const configuredAuthorSource = context.config.roles.author.authSource ?? 'app';
   const personalDevelopmentOverride =
@@ -1178,8 +1161,7 @@ async function routeAuthor(
   if (context.clients.role !== 'author' || !context.clients.authenticatedAuthor) {
     throw new DeliveryError('Delivery access preflight requires authenticated author identity readback.');
   }
-  const author = await context.clients.authenticatedAuthor(signal);
-  await check();
+  const author = await context.clients.authenticatedAuthor();
   if (!author.actorLogin || !author.credentialIdentity) {
     throw new DeliveryError('Author GitHub identity readback is incomplete.');
   }
@@ -1197,7 +1179,6 @@ export async function preflightReviewRoute(
   base?: string,
   selectedReviewer?: GitHubClients,
   purpose: 'development' | 'publication' = 'publication',
-  control?: { signal: AbortSignal; checkResources: () => Promise<void> },
 ): Promise<ReviewRoutePreflight> {
   if (base === undefined) {
     try {
@@ -1206,12 +1187,7 @@ export async function preflightReviewRoute(
       throw new DeliveryError('Author cannot read the selected GitHub repository; verify configured access.');
     }
   }
-  const check = async (): Promise<void> => {
-    await control?.checkResources();
-    control?.signal.throwIfAborted();
-  };
-  await check();
-  const author = await routeAuthor(context, purpose, check, control?.signal);
+  const author = await routeAuthor(context, purpose);
   const reviewer =
     selectedReviewer ??
     context.reviewerClients ??
@@ -1220,14 +1196,11 @@ export async function preflightReviewRoute(
       identity: context.config.roles.reviewer.identity,
       role: 'reviewer',
       selectedAuthor: context.clients,
-      ...(control === undefined ? {} : { signal: control.signal }),
     }));
-  await check();
   if (reviewer.role !== 'reviewer' || reviewer.authSource !== 'app' || !reviewer.appActorLogin) {
     throw new DeliveryError('Configured reviewer GitHub App identity is unavailable.');
   }
-  const reviewerActor = await reviewer.appActorLogin(control?.signal);
-  await check();
+  const reviewerActor = await reviewer.appActorLogin();
   if (!reviewerActor) throw new DeliveryError('Reviewer GitHub App actor lookup is incomplete.');
   if (author.actorLogin.toLowerCase() === reviewerActor.toLowerCase()) {
     throw new DeliveryError(
@@ -1235,13 +1208,7 @@ export async function preflightReviewRoute(
     );
   }
   try {
-    const repository = (
-      await reviewer.rest.repos.get({
-        ...context.repo,
-        ...(control === undefined ? {} : { request: { signal: control.signal } }),
-      })
-    ).data;
-    await check();
+    const repository = (await reviewer.rest.repos.get({ ...context.repo })).data;
     if (repository.full_name.toLowerCase() !== `${context.repo.owner}/${context.repo.repo}`.toLowerCase()) {
       throw new DeliveryError('Reviewer GitHub App repository readback disagrees with the selected checkout.');
     }
@@ -1251,14 +1218,11 @@ export async function preflightReviewRoute(
       'Reviewer GitHub App cannot read the selected repository; verify its installation and repository access.',
     );
   }
-  const [rulesetResult, protectionResult] = await branchRuleSources(context, base, control);
-  await check();
-  const { confirmedUnprotected, confirmedRulesetOnly } = await corroborateClassicProtectionAbsence(
-    context,
-    base,
-    [rulesetResult, protectionResult],
-    control,
-  );
+  const [rulesetResult, protectionResult] = await branchRuleSources(context, base);
+  const { confirmedUnprotected, confirmedRulesetOnly } = await corroborateClassicProtectionAbsence(context, base, [
+    rulesetResult,
+    protectionResult,
+  ]);
   const counts: number[] = [];
   let countsKnown = rulesetResult.status === 'fulfilled' && completeRulePage(rulesetResult.value);
   if (rulesetResult.status === 'fulfilled' && Array.isArray(rulesetResult.value.data)) {

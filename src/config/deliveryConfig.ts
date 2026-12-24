@@ -493,8 +493,6 @@ export async function loadDeliveryConfig(
     personalAuth?: boolean;
     signal?: AbortSignal;
     repository?: string;
-    readPageLimit?: number;
-    requireWritableProject?: boolean;
     settings?: LoadedDeliverySettings;
     env?: NodeJS.ProcessEnv;
   } = {},
@@ -529,10 +527,6 @@ export async function loadDeliveryConfig(
       repository,
       overrides: settings.overrides,
       repositorySelected: options.repository !== undefined,
-      ...(options.readPageLimit === undefined ? {} : { maxPages: options.readPageLimit }),
-      ...(options.requireWritableProject === undefined
-        ? {}
-        : { requireWritableProject: options.requireWritableProject }),
     });
   } catch (error) {
     if (error instanceof DeliveryError) throw error;

@@ -1,7 +1,7 @@
 import type { graphql as GraphQLType } from '@octokit/graphql';
 
 import type { DeliveryConfig, DeliveryOverrides } from '../config/deliveryConfig.js';
-import { CollectionLimitError, DeliveryError } from '../errors.js';
+import { DeliveryError } from '../errors.js';
 import {
   readProjectDeliveryDefinition,
   resolveProjectDeliveryConfiguration,
@@ -51,22 +51,12 @@ async function repositoryConnection(input: {
   repo: string;
   field: 'issueTypes' | 'issueFields' | 'projectsV2';
   selection: string;
-  maxPages?: number;
 }): Promise<Record<string, unknown>[]> {
   const nodes: Record<string, unknown>[] = [];
   const ids = new Set<string>();
   const cursors = new Set<string>();
   let cursor: string | null = null;
-  let pages = 0;
   for (;;) {
-    if (input.maxPages !== undefined && pages >= input.maxPages)
-      throw new CollectionLimitError({
-        collection: input.field,
-        pagesRequested: pages,
-        rowsObserved: nodes.length,
-        limit: input.maxPages,
-      });
-    pages++;
     const result: unknown = await input.clients.graphql(
       `query DeliveryDiscovery($owner: String!, $repo: String!, $cursor: String) {
       repository(owner: $owner, name: $repo) {
@@ -116,8 +106,6 @@ export async function discoverDeliveryRouting(input: {
   repository: string;
   overrides: DeliveryOverrides;
   repositorySelected?: boolean;
-  maxPages?: number;
-  requireWritableProject?: boolean;
 }): Promise<DeliveryRouting> {
   const [owner, repo] = input.repository.split('/');
   if (!owner || !repo) throw new DeliveryError('Invalid delivery repository.');
@@ -194,7 +182,6 @@ export async function discoverDeliveryRouting(input: {
       graphql: input.clients.graphql,
       org: owner,
       number,
-      ...(input.maxPages === undefined ? {} : { maxPages: input.maxPages }),
     });
     if (typeof project.viewerCanUpdate !== 'boolean' || project.number !== number)
       throw new DeliveryError('Incomplete or drifting Project identity.');
@@ -225,7 +212,7 @@ export async function discoverDeliveryRouting(input: {
       if (projectSource === 'explicit' || !(error instanceof DeliveryError)) throw error;
       continue;
     }
-    if (!configuration.writable && input.requireWritableProject !== false)
+    if (!configuration.writable)
       throw new DeliveryError('A compatible delivery Project is not writable; refusing destination fallback.');
     compatible.push(configuration);
   }
