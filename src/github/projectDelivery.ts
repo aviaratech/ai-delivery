@@ -1,7 +1,7 @@
 import type { graphql as GraphQLType } from '@octokit/graphql';
 import type { DeliveryConfig } from '../config/deliveryConfig.js';
 
-import { CollectionLimitError, DeliveryError } from '../errors.js';
+import { DeliveryError } from '../errors.js';
 
 export const PROJECT_DELIVERY_STATUSES = ['Todo', 'In Progress', 'Blocked', 'Done'] as const;
 /** Optional Project option that GitHub's PR-linked workflow sets. It reads as active work and is never written (#65). */
@@ -40,8 +40,6 @@ export interface ProjectDeliveryStatusReadback {
 interface ProjectDeliveryInput {
   /** Capacity guards require a known status and exact Project identity when an item exists. */
   capacityRead?: boolean;
-  /** Optional finite item-read budget for bounded reports; existing callers retain their behavior. */
-  maxPages?: number;
   configuration?: ProjectDeliveryConfiguration;
   graphql: typeof GraphQLType;
   issueNodeId: string;
@@ -100,14 +98,12 @@ export async function getProjectDeliveryConfiguration(input: {
   org: string;
   requireWritable?: boolean;
   settings: ProjectDeliverySettings;
-  maxPages?: number;
 }): Promise<ProjectDeliveryConfiguration> {
   const settings = requireProjectSettings(input.settings);
   const project = await readProjectDeliveryDefinition({
     graphql: input.graphql,
     org: input.org,
     number: settings.number,
-    ...(input.maxPages === undefined ? {} : { maxPages: input.maxPages }),
   });
   return resolveProjectDeliveryConfiguration(project, { requireWritable: input.requireWritable === true, settings });
 }
@@ -116,7 +112,6 @@ export async function readProjectDeliveryDefinition(input: {
   graphql: typeof GraphQLType;
   org: string;
   number: number;
-  maxPages?: number;
 }): Promise<Record<string, unknown>> {
   const nodes: unknown[] = [];
   let cursor: null | string = null;
@@ -124,17 +119,8 @@ export async function readProjectDeliveryDefinition(input: {
   const seenCursors = new Set<string>();
   const fieldIds = new Set<string>();
   let project: null | Record<string, unknown> = null;
-  let pages = 0;
 
   while (hasNextPage) {
-    if (input.maxPages !== undefined && pages >= input.maxPages)
-      throw new CollectionLimitError({
-        collection: 'project-fields',
-        pagesRequested: pages,
-        rowsObserved: nodes.length,
-        limit: input.maxPages,
-      });
-    pages++;
     const response: unknown = await input.graphql(
       `
         query ProjectDeliveryConfiguration($org: String!, $number: Int!, $cursor: String) {
@@ -355,7 +341,7 @@ export async function assertIssueProjectWritable(
 
 /** Add only membership and verify the exact unarchived item; Status is never written here. */
 export async function ensureIssueProjectMembership(
-  input: ProjectDeliveryInput & { beforeAdd?: () => Promise<void>; onItemKnown?: (itemId: string) => void },
+  input: ProjectDeliveryInput & { beforeAdd?: () => Promise<void> },
 ): Promise<{ itemId: string; archived: false }> {
   const configuration =
     input.configuration ??
@@ -385,8 +371,6 @@ export async function ensureIssueProjectMembership(
     const created = requireRecord(payload.item, 'GitHub omitted the created Project item.');
     itemId = requireString(created.id, 'GitHub omitted the created Project item id.');
   }
-  // Retain mutation identity even if the exact readback is subsequently unavailable.
-  input.onItemKnown?.(itemId);
   const item = await readProjectItem({ configuration, graphql: input.graphql, issueNodeId: input.issueNodeId, itemId });
   if (item.archived) throw new DeliveryError('Project membership readback is archived.');
   return { itemId, archived: false };

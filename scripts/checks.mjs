@@ -618,22 +618,6 @@ function processes() {
   );
 }
 
-/** Read-only reconciliation never signals a retained process or guesses ownership.
- * @param {CommandRecord} command */
-export function confirmCommandQuiescence(command) {
-  assert.ok(
-    command.pid && command.observedProcesses.some(({ pid, birth }) => pid === command.pid && birth),
-    'Retained command lacks its observed root PID/birth; completion cannot be reconciled.',
-  );
-  const rows = processes();
-  for (const { pid, birth } of command.observedProcesses) {
-    assert.ok(birth, 'Retained process birth is missing.');
-    const current = rows.get(pid);
-    assert.ok(!current || current.birth !== birth || current.zombie, `Retained owned PID ${pid} is still active.`);
-  }
-  return { checkedAt: new Date().toISOString(), observedProcesses: command.observedProcesses, quiescent: true };
-}
-
 /** @param {number} milliseconds @returns {Promise<void>} */
 const delay = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds));
 

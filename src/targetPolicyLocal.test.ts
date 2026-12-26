@@ -377,7 +377,6 @@ test(neverReleasedCase, { tags: ['release'], timeout: faultBudget + 4_000 }, asy
         progress: (record: unknown) => void;
       },
     ): Promise<SupervisedCommand>;
-    confirmCommandQuiescence(command: SupervisedCommand): { quiescent: boolean };
   };
   const evidence = realpathSync(mkdtempSync(join(tmpdir(), 'ai-delivery-drain-fault-evidence-')));
   const temporary = join(evidence, 'temporary');
@@ -415,7 +414,6 @@ test(neverReleasedCase, { tags: ['release'], timeout: faultBudget + 4_000 }, asy
   assert.ok(['failed', 'command-timeout', 'owned-child-remained-after-command'].includes(command.status));
   assert.notEqual(command.exitCode, 0);
   assert.equal(command.cleanupConfirmed, true);
-  assert.equal(checks.confirmCommandQuiescence(command).quiescent, true);
   assert.ok(
     performance.now() - started <= faultBudget + 4_000,
     'Fault supervision must finish within its declared budget and termination grace',

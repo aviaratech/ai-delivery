@@ -1255,7 +1255,7 @@ export async function listIssues(
       getIssueProjectStatus({
         graphql: context.clients.graphql,
         issueNodeId: current.node_id,
-        ...(options.capacityRead ? { capacityRead: true, maxPages: 20 } : {}),
+        ...(options.capacityRead ? { capacityRead: true } : {}),
         org: context.config.native.organization,
         ...(context.projectConfiguration ? { configuration: context.projectConfiguration } : {}),
         settings: projectSettingsFromDeliveryConfig(context.config),

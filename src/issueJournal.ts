@@ -172,33 +172,3 @@ export function renderJournal(raw: JournalInput, marker?: string): string {
   if (overflow) body += `\n\n<details>\n<summary>Additional journal detail</summary>${overflow}\n\n</details>`;
   return marker === undefined ? body : `${body}\n\n${marker}`;
 }
-
-export function acceptanceCriteria(body: string): string[] {
-  return journalSection(body, ['acceptance criteria'])
-    .map(
-      (line) =>
-        line
-          .trimStart()
-          .match(/^[-*+]\s*\[[ xX]\][ \t](.*)$/u)?.[1]
-          ?.trim() ?? '',
-    )
-    .filter(Boolean);
-}
-
-// Match readiness's ATX heading boundaries without changing its separate contract owner.
-function journalSection(body: string, headings: string[]): string[] {
-  const heading = (line: string) =>
-    line
-      .match(/^ {0,3}#{1,6}[ \t](.*)$/u)?.[1]
-      ?.trim()
-      .toLowerCase();
-  const lines = body.split(/\r?\n/u);
-  const start = lines.findIndex((line) => headings.includes(heading(line) ?? ''));
-  if (start === -1) return [];
-  const section: string[] = [];
-  for (const line of lines.slice(start + 1)) {
-    if (heading(line) !== undefined) break;
-    section.push(line);
-  }
-  return section;
-}

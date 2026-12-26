@@ -64,7 +64,6 @@ export async function prepareBlockerGuard(
       issueNodeId: id,
       org: context.config.native.organization,
       configuration,
-      maxPages: 20,
     });
     if (status === null) {
       const item = await findIssueProjectItem({

@@ -10,7 +10,7 @@ import { getAiDeliveryMcpTool } from './mcp/tools.js';
 import * as issue from './issue.js';
 import type { DeliveryContext } from './issue.js';
 import type { JournalInput } from './issueJournal.js';
-import { JournalInputSchema, renderJournal, acceptanceCriteria } from './issueJournal.js';
+import { JournalInputSchema, renderJournal } from './issueJournal.js';
 import { executeTool } from './dispatch.js';
 import * as configuration from './config/deliveryConfig.js';
 import * as githubClients from './github/client.js';
@@ -362,22 +362,6 @@ test('length cap keeps the summary visible and moves every excess field into col
   assert.match(rendered, /A{900}/u);
   assert.match(rendered, /7 tests/u);
   assert.match(rendered, /https:\/\/github.com\/example\/widget\/pull\/23/u);
-});
-
-test('automatic closeout selects acceptance checkboxes and declared follow-ups without swallowing other sections', () => {
-  const body =
-    '## Outcome\nShip.\n\n## Acceptance Criteria\n- [ ] Validation works\n- [x] Recovery works\n\n## Follow-ups\n- Track post-release adoption: https://github.com/example/widget/issues/24\n\n## Non-goals\n- [ ] Not an acceptance criterion';
-  assert.deepEqual(acceptanceCriteria(body), ['Validation works', 'Recovery works']);
-});
-
-test('closeout accepts every readiness heading level and stops at the next heading', () => {
-  for (let level = 1; level <= 6; level += 1) {
-    for (let indent = 0; indent <= 3; indent += 1) {
-      const heading = `${' '.repeat(indent)}${'#'.repeat(level)}`;
-      const body = `${heading}\tAcceptance Criteria\n-[ ] Compact bullet\n*\t[X]\tTabbed bullet\n+ [x] Checked bullet\n###### Other section\n- [ ] Excluded\n${heading} Follow-ups\n- [ ] Deferred work\n# Other section\n- Excluded`;
-      assert.deepEqual(acceptanceCriteria(body), ['Compact bullet', 'Tabbed bullet', 'Checked bullet']);
-    }
-  }
 });
 
 test('journal evidence rejects local hosts and IP literals while accepting public DNS names', () => {
