@@ -380,9 +380,7 @@ async function selectedPrivateKey(
           undefined,
           {
             environment: commandEnv,
-            cwd: env.HOME ?? homedir(),
             maxCapturedOutputBytes: 64 * 1024,
-            stdoutOnly: true,
             failedOutput: () => '',
             onCleanupFailure: () => {
               cleanupFailed = true;
