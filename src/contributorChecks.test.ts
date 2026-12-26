@@ -93,14 +93,6 @@ type Checks = {
     passed: number;
     selectedCases: CaseIdentity[];
   };
-  coverageBaseline(
-    directory: string,
-    cwd: string,
-  ): {
-    files: { path: string }[];
-    unmeasuredContributorScripts: { path: string; threshold: null; reason: string }[];
-    thresholdProposal: string;
-  };
   executeCommand(command: string[], options: CommandOptions): Promise<CommandResult>;
   runChecks(options: {
     cwd: string;
@@ -624,19 +616,6 @@ function executor(f: ReturnType<typeof fixture>, failStage = ''): Checks['execut
           },
         ]),
       );
-      const coverage = options.env.NODE_V8_COVERAGE!;
-      mkdirSync(coverage, { recursive: true });
-      writeFileSync(
-        join(coverage, 'synthetic.json'),
-        JSON.stringify({
-          result: [
-            {
-              url: new URL(`file://${join(f.cwd, 'dist/index.js')}`).href,
-              functions: [{ ranges: [{ startOffset: 0, endOffset: 1, count: 1 }] }],
-            },
-          ],
-        }),
-      );
     }
     const result = {
       status: stage === failStage ? 'failed' : 'passed',
@@ -1106,44 +1085,6 @@ record.b=b.pid;record.bBirth=id(b.pid);fs.writeFileSync(${JSON.stringify(marker)
     }
   },
 );
-
-test('coverage labels unobserved contributor scripts without synthesizing measured ranges or floors', () => {
-  const f = fixture();
-  try {
-    const directory = join(f.base, 'unit-coverage');
-    mkdirSync(directory);
-    writeFileSync(
-      join(directory, 'fixture.json'),
-      JSON.stringify({
-        result: [
-          {
-            url: new URL('scripts/build-plugin.mjs', `file://${f.cwd}/`).href,
-            functions: [{ ranges: [{ startOffset: 0, endOffset: 1, count: 1 }] }],
-          },
-        ],
-      }),
-    );
-    const baseline = checks.coverageBaseline(directory, f.cwd);
-    assert.deepEqual(
-      baseline.files.map((file) => file.path),
-      ['scripts/build-plugin.mjs'],
-    );
-    assert.deepEqual(
-      baseline.unmeasuredContributorScripts.map((file) => file.path),
-      [
-        'scripts/checks.mjs',
-        'scripts/pre-commit.mjs',
-        'scripts/current-qualification.mjs',
-        'scripts/current-consumer.mjs',
-      ],
-    );
-    assert.ok(baseline.unmeasuredContributorScripts.every((file) => file.threshold === null && file.reason.length > 0));
-    assert.match(baseline.thresholdProposal, /no derived floor until actual instrumentation/u);
-    // This controlled parser fixture is not the measured canonical graph baseline.
-  } finally {
-    f.cleanup();
-  }
-});
 
 // Fictional orchestration fixtures exercise the real producer-join validator.
 // Archive safety/runtime qualification is covered by the separately owned #90 fixture.

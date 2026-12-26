@@ -28,8 +28,8 @@ import { resolveDeliveryRepo } from '../github/repo.js';
 import {
   loadDeliveryConfig,
   loadDeliverySettings,
-  parseDeliveryConfig,
   resolveDeliveryRoleCredentials,
+  type DeliveryConfig,
 } from './deliveryConfig.js';
 
 function git(args: string[], options: { cwd?: string } = {}): void {
@@ -41,10 +41,6 @@ function syntheticConfig(input: { owner: string; projectNumber: number; repo: st
   const { owner, projectNumber, repo } = input;
   const second = repo === 'service';
   return {
-    commandPolicy: {
-      checks: { format: 'REQUIRED', gitClean: 'REQUIRED', lint: 'REQUIRED', test: 'REQUIRED', typecheck: 'REQUIRED' },
-      timeoutsMs: { lint: 60_000, test: 60_000, typecheck: 60_000 },
-    },
     native: {
       issueTypes: ['Task', 'Defect'],
       milestones: 'repository',
@@ -65,7 +61,6 @@ function syntheticConfig(input: { owner: string; projectNumber: number; repo: st
       },
       relationships: { blockedBy: 'native', parent: 'native' },
     },
-    policy: { contract: 'RepositoryDeliveryPolicy@1', module: './policy.mjs' },
     repository: `${owner}/${repo}`,
     roles: {
       author: {
@@ -85,11 +80,10 @@ function syntheticConfig(input: { owner: string; projectNumber: number; repo: st
         identity: 'synthetic-reviewer',
       },
     },
-    schemaVersion: 'ai-delivery.config@2',
-  } as const;
+  } satisfies DeliveryConfig;
 }
 
-function syntheticProject(config: Pick<ReturnType<typeof parseDeliveryConfig>, 'native'>) {
+function syntheticProject(config: Pick<DeliveryConfig, 'native'>) {
   const settings = projectSettingsFromDeliveryConfig(config);
   const field = (input: { databaseId: string; name: string; values: readonly string[] }) => ({
     __typename: 'ProjectV2SingleSelectField',
@@ -135,7 +129,7 @@ it.each(['issueFields', 'issueTypes', 'projectsV2', 'projectFields'] as const)(
   async (collection) => {
     const root = mkdtempSync(join(tmpdir(), 'delivery-discovery-bound-'));
     try {
-      const configured = parseDeliveryConfig(syntheticConfig({ owner: 'example', repo: 'widget', projectNumber: 1 }));
+      const configured = syntheticConfig({ owner: 'example', repo: 'widget', projectNumber: 1 });
       const path = join(root, 'settings.json');
       userConfig(path, configured);
       let requests = 0;
@@ -174,7 +168,7 @@ it.each(['issueFields', 'issueTypes', 'projectsV2', 'projectFields'] as const)(
   },
 );
 
-function userConfig(path: string, config: ReturnType<typeof parseDeliveryConfig>) {
+function userConfig(path: string, config: DeliveryConfig) {
   const {
     policy: _policy,
     repository: _repository,
@@ -193,7 +187,7 @@ it('loads optional repository-scoped WIP limits without treating them as routing
   const root = mkdtempSync(join(tmpdir(), 'delivery-wip-config-'));
   try {
     const path = join(root, 'settings.json');
-    const configured = parseDeliveryConfig(syntheticConfig({ owner: 'example', repo: 'widget', projectNumber: 1 }));
+    const configured = syntheticConfig({ owner: 'example', repo: 'widget', projectNumber: 1 });
     userConfig(path, configured);
     const base = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
     assert.equal(Reflect.get(await loadDeliverySettings(), 'wipLimits'), undefined);
@@ -229,13 +223,13 @@ it('loads optional repository-scoped WIP limits without treating them as routing
 describe('portable delivery configuration', () => {
   it('selects a configured personal author token without ambient fallback and keeps the reviewer App role', async () => {
     const base = syntheticConfig({ owner: 'sample', projectNumber: 7, repo: 'widget' });
-    const config = parseDeliveryConfig({
+    const config: DeliveryConfig = {
       ...base,
       roles: {
         author: { authSource: 'personal', credentialEnv: { token: 'AUTHOR_TOKEN' }, identity: 'host-author' },
         reviewer: base.roles.reviewer,
       },
-    });
+    };
     assert.equal(
       evaluateCommandIdentityPolicy({ commandName: 'pr:create', deliveryConfig: config, identity: 'host-author' })
         .error,
@@ -294,13 +288,13 @@ describe('portable delivery configuration', () => {
 
   it('cancels actual Octokit identity, REST and GraphQL requests through the selected scope signal', async () => {
     const base = syntheticConfig({ owner: 'sample', projectNumber: 7, repo: 'widget' });
-    const config = parseDeliveryConfig({
+    const config: DeliveryConfig = {
       ...base,
       roles: {
         author: { authSource: 'personal', credentialEnv: { token: 'AUTHOR_TOKEN' }, identity: 'host-author' },
         reviewer: base.roles.reviewer,
       },
-    });
+    };
     const originalFetch = globalThis.fetch;
     try {
       for (const operation of ['identity', 'rest', 'graphql'] as const) {
@@ -351,7 +345,7 @@ describe('portable delivery configuration', () => {
   });
 
   it('cancels App installation authentication before either configured role can continue', async () => {
-    const config = parseDeliveryConfig(syntheticConfig({ owner: 'sample', projectNumber: 7, repo: 'widget' }));
+    const config = syntheticConfig({ owner: 'sample', projectNumber: 7, repo: 'widget' });
     const temp = mkdtempSync(join(tmpdir(), 'delivery-cancel-app-'));
     const originalFetch = globalThis.fetch;
     try {
@@ -419,16 +413,16 @@ describe('portable delivery configuration', () => {
       git(['init', '--quiet', temp]);
       git(['remote', 'add', 'origin', 'https://github.com/sample/widget.git'], { cwd: temp });
       const base = syntheticConfig({ owner: 'sample', projectNumber: 7, repo: 'widget' });
-      const config = parseDeliveryConfig({
+      const config: DeliveryConfig = {
         ...base,
         roles: {
           author: { authSource: 'personal', credentialEnv: { token: 'AUTHOR_TOKEN' }, identity: 'host-author' },
           reviewer: base.roles.reviewer,
         },
-      });
+      };
       writeFileSync(
         join(temp, 'policy.mjs'),
-        `export const deliverySettings = ${JSON.stringify({ roles: config.roles, commandPolicy: config.commandPolicy })};\n`,
+        `export const deliverySettings = ${JSON.stringify({ roles: config.roles })};\n`,
       );
       writeFileSync(join(temp, 'ai-delivery.config.json'), JSON.stringify(syntheticOverrides(config)));
       git(['add', 'policy.mjs', 'ai-delivery.config.json'], { cwd: temp });
@@ -469,14 +463,14 @@ describe('portable delivery configuration', () => {
         mkdirSync(root);
         git(['init', '--quiet', root]);
         git(['remote', 'add', 'origin', `https://github.com/${owner}/${repo}.git`], { cwd: root });
-        const configured = parseDeliveryConfig(syntheticConfig({ owner, projectNumber, repo }));
+        const configured = syntheticConfig({ owner, projectNumber, repo });
         writeFileSync(
           join(root, 'policy.mjs'),
-          `export const deliverySettings = ${JSON.stringify({ roles: configured.roles, commandPolicy: configured.commandPolicy })};\n`,
+          `export const deliverySettings = ${JSON.stringify({ roles: configured.roles })};\n`,
         );
         writeFileSync(
           join(root, 'ai-delivery.config.json'),
-          JSON.stringify(syntheticOverrides(parseDeliveryConfig(syntheticConfig({ owner, projectNumber, repo })))),
+          JSON.stringify(syntheticOverrides(syntheticConfig({ owner, projectNumber, repo }))),
         );
         git(['add', 'policy.mjs', 'ai-delivery.config.json'], { cwd: root });
         userConfig(join(temp, 'user.json'), configured);
@@ -582,54 +576,23 @@ describe('portable delivery configuration', () => {
     }
   });
 
-  it('rejects missing configuration, unsupported policy and role collisions without printing secrets', async () => {
-    const base = syntheticConfig({ owner: 'sample', projectNumber: 7, repo: 'widget' });
+  it('rejects missing configuration and role collisions without printing secrets', async () => {
+    const config = syntheticConfig({ owner: 'sample', projectNumber: 7, repo: 'widget' });
     const temp = mkdtempSync(join(tmpdir(), 'delivery-invalid-'));
     try {
       vi.stubEnv('AI_DELIVERY_CONFIG', join(temp, 'missing.json'));
       await assert.rejects(loadDeliveryConfig(temp), /Missing user configuration/u);
-      assert.throws(
-        () => parseDeliveryConfig({ ...base, policy: { ...base.policy, contract: 'wrong' } }),
-        /policy.contract/u,
-      );
-      assert.throws(
-        () =>
-          parseDeliveryConfig({
-            ...base,
-            roles: { ...base.roles, reviewer: { ...base.roles.reviewer, identity: base.roles.author.identity } },
-          }),
-        /distinct/u,
-      );
-      assert.throws(
-        () =>
-          parseDeliveryConfig({
-            ...base,
-            roles: {
-              ...base.roles,
-              reviewer: { ...base.roles.reviewer, credentialEnv: base.roles.author.credentialEnv },
-            },
-          }),
-        /environment names must be distinct/u,
-      );
-      assert.throws(
-        () =>
-          parseDeliveryConfig({
-            ...base,
-            native: {
-              ...base.native,
-              priority: { ...base.native.priority, databaseId: base.native.points.databaseId },
-            },
-          }),
-        /field IDs must be distinct/u,
-      );
-      assert.throws(
-        () => parseDeliveryConfig({ ...base, privateKey: 'synthetic-secret' }),
-        (error) => {
-          assert.doesNotMatch(String(error), /synthetic-secret/u);
-          return true;
-        },
-      );
-      const config = parseDeliveryConfig(base);
+      const settings = join(temp, 'settings.json');
+      userConfig(settings, config);
+      const user = JSON.parse(readFileSync(settings, 'utf8')) as Record<string, unknown>;
+      const reviewer = { ...config.roles.reviewer, credentialEnv: config.roles.author.credentialEnv };
+      writeFileSync(settings, JSON.stringify({ ...user, roles: { ...config.roles, reviewer } }));
+      await assert.rejects(loadDeliverySettings(), /environment names must be distinct/u);
+      writeFileSync(settings, JSON.stringify({ ...user, privateKey: 'synthetic-secret' }));
+      await assert.rejects(loadDeliverySettings(), (error) => {
+        assert.doesNotMatch(String(error), /synthetic-secret/u);
+        return true;
+      });
       assert.throws(
         () =>
           resolveProjectDeliveryConfiguration(
@@ -752,7 +715,7 @@ describe('portable delivery configuration', () => {
   });
 
   it('rejects a foreign cached field catalog before either configured native mutation', async () => {
-    const config = parseDeliveryConfig(syntheticConfig({ owner: 'sample', projectNumber: 7, repo: 'widget' }));
+    const config = syntheticConfig({ owner: 'sample', projectNumber: 7, repo: 'widget' });
     const settings = nativeIssueSettingsFromDeliveryConfig(config);
     const catalog = {
       points: { dataType: 'single_select' as const, id: 201, name: settings.points.name },

@@ -10,9 +10,6 @@ import { resolveRepoFromRemote } from '../github/repo.js';
 import { discoverDeliveryRouting, type DiscoveryClients, type DeliveryRouting } from '../github/discovery.js';
 import { MACHINE_AUTH_ENV_NAMES } from '../github/machineAuth.js';
 
-export const DELIVERY_CONFIG_FILE = 'ai-delivery.config.json';
-export const DELIVERY_POLICY_CONTRACT = 'RepositoryDeliveryPolicy@1';
-
 function configurationIssueMessages(
   issues: readonly z.core.$ZodIssue[],
   root: string,
@@ -47,10 +44,6 @@ export const WipLimits = z
 export type WipLane = z.infer<typeof WipLimits>[number];
 const EnvName = z.string().regex(/^[A-Z][A-Z0-9_]*$/u);
 const PositiveInteger = z.number().int().positive();
-const NativeFieldId = z
-  .string()
-  .regex(/^[1-9]\d*$/u)
-  .refine((value) => Number.isSafeInteger(Number(value)));
 const UniqueNames = z
   .array(Name)
   .min(1)
@@ -59,14 +52,6 @@ const UniqueNames = z
       context.addIssue({ code: 'custom', message: 'Values must be unique.' });
     }
   });
-
-const NativeField = z
-  .object({
-    databaseId: NativeFieldId,
-    name: Name,
-    values: UniqueNames,
-  })
-  .strict();
 
 const LegacyAppRole = z
   .object({
@@ -140,134 +125,26 @@ const AuthorRole = z.union([
     .strict(),
 ]);
 
-const DeliveryConfigSchema = z
-  .object({
-    wipLimits: WipLimits.optional(),
-    commandPolicy: z
-      .object({
-        checks: z
-          .object({
-            format: z.enum(['REQUIRED', 'OPTIONAL', 'SKIP']),
-            gitClean: z.enum(['REQUIRED', 'OPTIONAL', 'SKIP']),
-            lint: z.enum(['REQUIRED', 'OPTIONAL', 'SKIP']),
-            test: z.enum(['REQUIRED', 'OPTIONAL', 'SKIP']),
-            typecheck: z.enum(['REQUIRED', 'OPTIONAL', 'SKIP']),
-          })
-          .strict(),
-        timeoutsMs: z
-          .object({
-            lint: PositiveInteger,
-            test: PositiveInteger,
-            typecheck: PositiveInteger,
-          })
-          .strict(),
-      })
-      .strict(),
-    native: z
-      .object({
-        issueTypes: UniqueNames,
-        milestones: z.literal('repository'),
-        organization: Name,
-        points: NativeField,
-        priority: NativeField,
-        project: z
-          .object({
-            number: PositiveInteger,
-            statuses: z
-              .object({
-                blocked: Name,
-                done: Name,
-                inProgress: Name,
-                todo: Name,
-              })
-              .strict(),
-            statusField: Name,
-            title: Name,
-          })
-          .strict(),
-        relationships: z
-          .object({
-            blockedBy: z.literal('native'),
-            parent: z.literal('native'),
-          })
-          .strict(),
-      })
-      .strict(),
-    policy: z
-      .object({
-        contract: z.enum([DELIVERY_POLICY_CONTRACT, 'RepositoryDeliveryPolicy@2']),
-        module: z.string().regex(/^\.\/(?!.*(?:^|\/)\.\.(?:\/|$))[^\s]+\.(?:mjs|js)$/u),
-      })
-      .strict(),
-    repository: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u),
-    roles: z.object({ author: AuthorRole, reviewer: AppRole }).strict(),
-    schemaVersion: z.literal('ai-delivery.config@2'),
-  })
-  .strict()
-  .superRefine((value, context) => {
-    if (value.repository.split('/')[0]?.toLowerCase() !== value.native.organization.toLowerCase()) {
-      context.addIssue({
-        code: 'custom',
-        message: 'Organization must match repository owner.',
-        path: ['native', 'organization'],
-      });
-    }
-    if (value.roles.author.identity.toLowerCase() === value.roles.reviewer.identity.toLowerCase()) {
-      context.addIssue({
-        code: 'custom',
-        message: 'Author and reviewer identities must be distinct.',
-        path: ['roles'],
-      });
-    }
-    if (
-      [value.roles.author, value.roles.reviewer].some(
-        (role) => role.authSource !== 'personal' && /^personal(?:$|[-_])/iu.test(role.identity),
-      )
-    ) {
-      context.addIssue({
-        code: 'custom',
-        message: 'App role identities cannot be personal identities.',
-        path: ['roles'],
-      });
-    }
-    const authorEnv = credentialReferenceNames(value.roles.author);
-    const reviewerEnv = credentialReferenceNames(value.roles.reviewer);
-    if (new Set([...authorEnv, ...reviewerEnv]).size !== authorEnv.length + reviewerEnv.length) {
-      context.addIssue({
-        code: 'custom',
-        message: 'Author and reviewer credential environment names must be distinct.',
-        path: ['roles'],
-      });
-    }
-    if (new Set(Object.values(value.native.project.statuses)).size !== 4) {
-      context.addIssue({
-        code: 'custom',
-        message: 'Project statuses must be distinct.',
-        path: ['native', 'project', 'statuses'],
-      });
-    }
-    if (
-      value.native.points.values.some((point) => !/^[1-9]\d*$/u.test(point) || !Number.isSafeInteger(Number(point)))
-    ) {
-      context.addIssue({
-        code: 'custom',
-        message: 'Point values must be positive safe integers.',
-        path: ['native', 'points', 'values'],
-      });
-    }
-    if (value.native.points.name === value.native.priority.name) {
-      context.addIssue({ code: 'custom', message: 'Points and priority fields must be distinct.', path: ['native'] });
-    }
-    if (value.native.points.databaseId === value.native.priority.databaseId) {
-      context.addIssue({
-        code: 'custom',
-        message: 'Points and priority field IDs must be distinct.',
-        path: ['native'],
-      });
-    }
-  });
-
-export type DeliveryConfig = z.infer<typeof DeliveryConfigSchema>;
+type NativeFieldSettings = { databaseId: string; name: string; values: string[] };
+export interface DeliveryConfig {
+  repository: string;
+  native: {
+    issueTypes: string[];
+    milestones: 'repository';
+    organization: string;
+    points: NativeFieldSettings;
+    priority: NativeFieldSettings;
+    project: {
+      number: number;
+      statuses: { blocked: string; done: string; inProgress: string; todo: string };
+      statusField: string;
+      title: string;
+    };
+    relationships: { blockedBy: 'native'; parent: 'native' };
+  };
+  roles: { author: z.infer<typeof AuthorRole>; reviewer: z.infer<typeof AppRole> };
+  wipLimits?: WipLane[] | undefined;
+}
 export type DeliveryRole = keyof DeliveryConfig['roles'];
 
 const ModulePath = z.string().regex(/^\.\/(?!.*(?:^|\/)\.\.(?:\/|$))[^\s]+\.(?:mjs|js)$/u);
@@ -289,16 +166,6 @@ const OverridesSchema = z
   })
   .strict();
 export type DeliveryOverrides = z.infer<typeof OverridesSchema>;
-export type DeliveryPolicySettings = Pick<DeliveryConfig, 'roles' | 'commandPolicy'>;
-/** Historical schema parsing preserves identities; new configuration never imports it. */
-export interface LoadedDeliveryConfig {
-  config: DeliveryConfig;
-  configDigest: string;
-  configPath: string | null;
-  policyModulePath: string;
-  remote: string | undefined;
-  routing: DeliveryRouting;
-}
 export type GitHubDeliveryConfig = Pick<DeliveryConfig, 'roles' | 'repository' | 'native'> & {
   /** Command-local names only, captured before profile selection. */
   credentialKeyReferences?: readonly string[];
@@ -560,15 +427,6 @@ export async function loadDeliveryConfig(
     configPath: settings.configPath,
     routing,
   };
-}
-
-export function parseDeliveryConfig(input: unknown): DeliveryConfig {
-  const result = DeliveryConfigSchema.safeParse(input);
-  if (!result.success) {
-    const details = configurationIssueMessages(result.error.issues, 'config').join('; ');
-    throw new DeliveryError(`Invalid ${DELIVERY_CONFIG_FILE}: ${details}`);
-  }
-  return result.data;
 }
 
 export function resolveDeliveryRoleCredentials(input: {

@@ -1,13 +1,7 @@
-export {
-  loadDeliveryConfig,
-  loadDeliverySettings,
-  parseDeliveryConfig,
-  resolveDeliveryRoleCredentials,
-} from './config/deliveryConfig.js';
+export { loadDeliveryConfig, loadDeliverySettings, resolveDeliveryRoleCredentials } from './config/deliveryConfig.js';
 export type {
   DeliveryConfig,
   DeliveryRole,
-  LoadedDeliveryConfig,
   GitHubDeliveryConfig,
   LoadedGitHubConfig,
 } from './config/deliveryConfig.js';
@@ -42,4 +36,4 @@ export {
 
 export { discoverDeliveryRouting } from './github/discovery.js';
 export type { DeliveryRouting, DiscoveryClients } from './github/discovery.js';
-export type { DeliveryOverrides, DeliveryPolicySettings, LoadedDeliverySettings } from './config/deliveryConfig.js';
+export type { DeliveryOverrides, LoadedDeliverySettings } from './config/deliveryConfig.js';

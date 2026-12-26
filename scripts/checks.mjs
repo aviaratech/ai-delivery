@@ -31,10 +31,9 @@ import { fileURLToPath } from 'node:url';
 /** @typedef {{success:boolean, numTotalTests:number, numPassedTests:number, testResults:{name:string, status:string, assertionResults:{fullName:string, status:string,tags?:string[]}[]}[]}} TestReport */
 /** @typedef {{name:string, version:string, bin:Record<string,string>, exports:Record<string,Record<string,string>>}} Manifest */
 /** @typedef {{name:string, version:string, files:{path:string,mode:number,size:number}[]}} PackInventory */
-/** @typedef {{result?:{url:string, functions:{ranges:{startOffset:number,endOffset:number,count:number}[]}[]}[]}} V8Report */
 /** @typedef {Partial<CommandRecord> & {stage:string, command:string[], status:string, directory:string}} StageRecord */
 /** @typedef {{path:string,dev:number,ino:number,quiescent:boolean,removed:boolean,error?:string}} ReleaseTemporary */
-/** @typedef {{schemaVersion:string, runId:string, startedAt:string, scope:string, status:string, fullSuccess:boolean, artifactQualified:boolean, artifactOmitted:string[], gates:string[], omitted:string[], commands:StageRecord[], resultsDir:string, timeoutMs:number, cancellationGraceMs:number, tree?:TreeIdentity, verifiedHead?:{sha:string,tree:string}, toolchain?:Toolchain, environmentKeys?:string[], selectedTestFiles?:string[], tests?:ReturnType<typeof analyzeTests>, release?:ReleaseContext & {contractSha256:string,temporary?:ReleaseTemporary}, observedTests?:{files:number,total:number,passed:number,failed:number,skips:{file:string,title:string}[]}, inventory?:ReturnType<typeof analyzeInventory>, coverage?:ReturnType<typeof coverageBaseline>, error?:string, completedAt?:string, exitCode?:number}} CheckReport */
+/** @typedef {{schemaVersion:string, runId:string, startedAt:string, scope:string, status:string, fullSuccess:boolean, artifactQualified:boolean, artifactOmitted:string[], gates:string[], omitted:string[], commands:StageRecord[], resultsDir:string, timeoutMs:number, cancellationGraceMs:number, tree?:TreeIdentity, verifiedHead?:{sha:string,tree:string}, toolchain?:Toolchain, environmentKeys?:string[], selectedTestFiles?:string[], tests?:ReturnType<typeof analyzeTests>, release?:ReleaseContext & {contractSha256:string,temporary?:ReleaseTemporary}, observedTests?:{files:number,total:number,passed:number,failed:number,skips:{file:string,title:string}[]}, inventory?:ReturnType<typeof analyzeInventory>, error?:string, completedAt?:string, exitCode?:number}} CheckReport */
 /** @typedef {{cwd?:string, resultsDir?:string, fast?:boolean, testFiles?:string[], buildPlugin?:boolean, release?:ReleaseContext, stagedTree?:string, signal?:AbortSignal, timeoutMs?:number, execute?:typeof executeCommand, toolchain?:typeof validateToolchain, environment?:Environment}} CheckOptions */
 
 /** @param {unknown} error */
@@ -852,57 +851,6 @@ export function analyzeInventory(pack, cwd) {
   };
 }
 
-/** @param {string} directory @param {string} cwd */
-export function coverageBaseline(directory, cwd) {
-  /** @type {Map<string,Map<string,boolean>>} */
-  const files = new Map();
-  for (const path of existsSync(directory) ? walk(directory).filter((name) => name.endsWith('.json')) : []) {
-    const report = /** @type {V8Report} */ (JSON.parse(readFileSync(join(directory, path), 'utf8')));
-    for (const script of report.result ?? []) {
-      if (!script.url.startsWith('file:')) continue;
-      const name = relative(cwd, fileURLToPath(script.url)).replaceAll('\\', '/');
-      if (!/^(?:dist\/|scripts\/)/u.test(name) || name.endsWith('.test.js') || name.startsWith('dist/fixtures/'))
-        continue;
-      const ranges = files.get(name) ?? new Map(/** @type {[string,boolean][]} */ ([]));
-      for (const fn of script.functions)
-        for (const range of fn.ranges) {
-          const key = `${range.startOffset}:${range.endOffset}`;
-          ranges.set(key, (ranges.get(key) ?? false) || range.count > 0);
-        }
-      files.set(name, ranges);
-    }
-  }
-  assert.ok(files.size, 'No V8 coverage evidence collected.');
-  const baseline = [...files]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([path, ranges]) => ({
-      path,
-      executedRanges: [...ranges.values()].filter(Boolean).length,
-      observedRanges: ranges.size,
-      percent: Math.round(([...ranges.values()].filter(Boolean).length / ranges.size) * 10000) / 100,
-    }));
-  return {
-    metric: 'V8 executed observed ranges in compiled/library and contributor scripts; not source line/branch coverage',
-    files: baseline,
-    instrumentationLimits:
-      'Startup collection measures native child invocations, including synthetic Git hooks; it does not instrument the main canonical controller or Vitest-transformed imports. Runner counters cover native fixture paths only.',
-    unmeasuredContributorScripts: [
-      'scripts/checks.mjs',
-      'scripts/pre-commit.mjs',
-      'scripts/current-qualification.mjs',
-      'scripts/current-consumer.mjs',
-    ]
-      .filter((path) => !files.has(path))
-      .map((path) => ({
-        path,
-        reason: 'Startup V8 collection does not observe this controller or Vitest-transformed module in this graph.',
-        threshold: null,
-      })),
-    thresholdProposal:
-      'For measured files, review a staged floor five percentage points below the first measured baseline using the same Node/V8 graph. Unmeasured contributor scripts have no derived floor until actual instrumentation measures them. No global arbitrary percentage is enforced.',
-  };
-}
-
 /** @param {string} directory @param {CheckReport} report */
 function persist(directory, report) {
   mkdirSync(directory, { recursive: true });
@@ -926,15 +874,6 @@ function persist(directory, report) {
   if (report.tests)
     lines.push(`Tests: ${report.tests.files} files, ${report.tests.passed}/${report.tests.total} passed`);
   if (report.error) lines.push(`Failure: ${report.error}`);
-  if (report.coverage)
-    lines.push(
-      `Coverage: ${report.coverage.files.length} measured files; ${report.coverage.metric}`,
-      `Coverage limits: ${report.coverage.instrumentationLimits}`,
-      ...report.coverage.unmeasuredContributorScripts.map(
-        (entry) => `UNMEASURED ${entry.path}: ${entry.reason} No derived threshold.`,
-      ),
-      `Threshold proposal: ${report.coverage.thresholdProposal}`,
-    );
   writeFileSync(join(directory, 'result.txt'), `${lines.join('\n')}\n`, { mode: 0o600 });
   const temporary = join(directory, 'result.json.tmp');
   writeFileSync(temporary, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
@@ -1056,10 +995,7 @@ export async function runChecks({
       notify(`START ${stage}`);
       const result = await execute(command, {
         cwd,
-        env:
-          fast || release || stage === 'lint'
-            ? environment
-            : { ...environment, NODE_V8_COVERAGE: join(directory, 'v8') },
+        env: environment,
         directory: entry.directory,
         signal,
         timeoutMs,
@@ -1175,7 +1111,6 @@ export async function runChecks({
             /** @type {PackInventory[]} */ (JSON.parse(readFileSync(inventory.stdoutPath, 'utf8'))),
             cwd,
           );
-          report.coverage = coverageBaseline(join(directory, 'v8'), cwd);
         }
       }
     }
