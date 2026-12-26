@@ -19,20 +19,17 @@ export async function captureAuthenticationProbe(
       cwd,
       argv,
       cancellation.signal,
-      { maxAggregateRssBytes: 1024 ** 3, minFreeDiskBytes: 256 * 1024 ** 2, maxNewOutputBytes: 1024 * 1024 },
+      { maxAggregateRssBytes: 1024 ** 3, minFreeDiskBytes: 256 * 1024 ** 2 },
       {
         starting: () => {},
         observed: () => {},
         idle: () => {
           cleanupConfirmed = true;
         },
-        assertQuiescent: () => {},
       },
       {
         environment,
-        cwd,
         maxCapturedOutputBytes: 1024 * 1024,
-        stdoutOnly: true,
         failedOutput: (bytes) => {
           // Only the final CLI-owned allowlisted classification may leave this
           // bounded capture. Opaque stdout/stderr never reaches logs or files.

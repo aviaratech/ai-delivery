@@ -1,6 +1,4 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 import { GIT_EXECUTABLE, inertGitArguments, gitEnvironment } from './gitProcess.js';
 
@@ -31,8 +29,4 @@ export function gitExitCode(cwd: string, ...args: string[]): number {
   });
   if (result.error) throw result.error;
   return result.status ?? 1;
-}
-
-export function gitCommonDir(cwd: string): string {
-  return realpathSync(resolve(cwd, git(cwd, 'rev-parse', '--git-common-dir')));
 }

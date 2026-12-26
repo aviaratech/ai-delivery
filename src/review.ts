@@ -639,9 +639,7 @@ async function qualifyReviewReuse(context: DeliveryContext, artifact: ReviewArti
           }),
         ),
       })
-      .parse(
-        JSON.parse(assertPrivateFile(request.verificationResultPath, { maxBytes: 4 * 1024 * 1024 }).toString('utf8')),
-      );
+      .parse(JSON.parse(assertPrivateFile(request.verificationResultPath, 4 * 1024 * 1024).toString('utf8')));
     if (
       digestValue(report.gates) !== digestValue(gates) ||
       digestValue(report.commands.map((command) => command.stage)) !== digestValue(gates) ||
