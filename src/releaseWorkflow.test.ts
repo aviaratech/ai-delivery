@@ -111,11 +111,7 @@ const qualification = (await import(new URL('../scripts/current-qualification.mj
 };
 type LaneChecks = {
   executeCommand: unknown;
-  RELEASE_CASES: {
-    file: string;
-    title: string;
-    kind: 'mandatory' | 'external-historical-qualification' | 'parent-launched-helper';
-  }[];
+  RELEASE_CASES: { file: string; title: string }[];
   runChecks(options: {
     cwd: string;
     resultsDir: string;
@@ -242,7 +238,7 @@ function decodeDiagnostic(wire: Json, source: string, sourceRoot: string, invent
     'status',
   ]);
   assert.equal(release['caseEncoding'], 'ai-delivery.release-case-tuples@1');
-  const identities = inventory.map(({ file, title, kind }) => ({ file, title, kind }));
+  const identities = inventory.map(({ file, title }) => ({ file, title }));
   assert.equal(new Set(identities.map(({ file, title }) => JSON.stringify([file, title]))).size, identities.length);
   const files = [
     ...new Set(identities.flatMap(({ file }) => [file, file.replace(/^dist\//u, 'src/').replace(/\.js$/u, '.ts')])),
@@ -979,7 +975,7 @@ test('diagnostic writer and reader refuse duplicate or differently ordered sourc
     assert.throws(() => decodeDiagnostic(wire, 'a'.repeat(40), f.sourceRoot, inventory.slice(1)));
     assert.throws(() =>
       decodeDiagnostic(wire, 'a'.repeat(40), f.sourceRoot, [
-        { ...inventory[0]!, kind: 'parent-launched-helper' },
+        { ...inventory[0]!, title: 'unreviewed release case' },
         ...inventory.slice(1),
       ]),
     );
@@ -1949,7 +1945,7 @@ function fixture() {
     tree: identity.fingerprint,
     commands: gates.map((stage) => ({ stage, ...command })),
     selectedTestFiles: ['src/fictional.test.ts'],
-    tests: { files: 1, passed: 1, total: 1, skips: [] },
+    tests: { files: 1, passed: 1, total: 1 },
     toolchain: {
       controller: { executable: contract.node24, version: 'v24.21.0' },
       npm: { executable: contract.npmCli, version: '11.19.0' },
@@ -2028,7 +2024,6 @@ function fixture() {
     release: {
       ...qualification.validateReleaseEntry(join(results, 'contract.json'), source),
       contractSha256: canonical.sha256(readFileSync(join(results, 'contract.json'))),
-      historicalInputSupplied: false,
       temporary: { path: join(releaseDirectory, 'temporary'), dev: 1, ino: 1, removed: true, quiescent: true },
     },
     commands: [{ stage: 'tests', ...command }],
@@ -2037,10 +2032,8 @@ function fixture() {
       lane: 'release',
       files: new Set(laneChecks.RELEASE_CASES.map((test) => test.file)).size,
       total: laneChecks.RELEASE_CASES.length,
-      passed: laneChecks.RELEASE_CASES.filter((test) => test.kind === 'mandatory').length,
-      skips: laneChecks.RELEASE_CASES.filter((test) => test.kind !== 'mandatory'),
+      passed: laneChecks.RELEASE_CASES.length,
       selectedCases: laneChecks.RELEASE_CASES.map(({ file, title }) => ({ file, title })),
-      laneExcluded: [],
     },
   });
   save(join(results, 'release-tests-attempt.json'), {
@@ -2224,13 +2217,13 @@ test('release scope runs only the exact mandatory inventory without another buil
         JSON.stringify({
           success: true,
           numTotalTests: laneChecks.RELEASE_CASES.length,
-          numPassedTests: laneChecks.RELEASE_CASES.filter((test) => test.kind === 'mandatory').length,
+          numPassedTests: laneChecks.RELEASE_CASES.length,
           testResults: files.map((file) => ({
             name: join(f.source, file),
             status: 'passed',
             assertionResults: laneChecks.RELEASE_CASES.filter((test) => test.file === file).map((test) => ({
               fullName: test.title,
-              status: test.kind === 'mandatory' ? 'passed' : 'pending',
+              status: 'passed',
               tags: ['release'],
             })),
           })),
@@ -2238,7 +2231,7 @@ test('release scope runs only the exact mandatory inventory without another buil
       );
       const stdoutPath = join(options.directory, 'stdout.txt');
       const stderrPath = join(options.directory, 'stderr.txt');
-      writeFileSync(stdoutPath, 'SETUP_INTERRUPTION_RECEIPT SETUP_CLI_PHASE_RECEIPT');
+      writeFileSync(stdoutPath, '');
       writeFileSync(stderrPath, '');
       if (driftDuringTest) writeFileSync(join(f.source, files[0]!), '// changed ignored compiled bytes\n');
       return {
@@ -2261,7 +2254,7 @@ test('release scope runs only the exact mandatory inventory without another buil
     assert.equal(report.scope, 'release');
     assert.equal(report.fullSuccess, false);
     assert.equal(report.artifactQualified, false);
-    assert.equal(report.tests?.passed, laneChecks.RELEASE_CASES.filter((test) => test.kind === 'mandatory').length);
+    assert.equal(report.tests?.passed, laneChecks.RELEASE_CASES.length);
     assert.deepEqual(
       report.commands.map((command) => command.stage),
       ['tests'],

@@ -73,9 +73,7 @@ type Toolchain = {
   libraryConsumer: { version: string; executable: string };
 };
 type Checks = {
-  RELEASE_CASES: (CaseIdentity & {
-    kind: 'mandatory' | 'external-historical-qualification' | 'parent-launched-helper';
-  })[];
+  RELEASE_CASES: CaseIdentity[];
   FULL_GATES: string[];
   FAST_GATES: string[];
   touchesReleaseCases(paths: string[]): boolean;
@@ -88,17 +86,12 @@ type Checks = {
     report: TestReport,
     expected: string[],
     cwd: string,
-    output: string,
-    env?: Record<string, string>,
     lane?: 'pr' | 'release',
   ): {
     files: number;
     total: number;
     passed: number;
-    skips: (CaseIdentity & { kind: string })[];
-    parentLaunchedHelperProved: boolean;
     selectedCases: CaseIdentity[];
-    laneExcluded: CaseIdentity[];
   };
   coverageBaseline(
     directory: string,
@@ -115,7 +108,6 @@ type Checks = {
     fast?: boolean;
     testFiles?: string[];
     buildPlugin?: boolean;
-    install?: boolean;
     toolchain?: () => Toolchain;
     execute?: Checks['executeCommand'];
     environment?: Record<string, string>;
@@ -215,8 +207,10 @@ test('ordinary full and focused checks exclude release cases without claiming ar
 
 test('PR reports exclude release identities while scoped release reports require all mandatory outcomes', () => {
   assert.ok(Array.isArray(checks.RELEASE_CASES));
-  const mandatory = checks.RELEASE_CASES.filter((test) => test.kind === 'mandatory');
-  assert.equal(new Set(mandatory.map(({ file, title }) => JSON.stringify([file, title]))).size, mandatory.length);
+  assert.equal(
+    new Set(checks.RELEASE_CASES.map(({ file, title }) => JSON.stringify([file, title]))).size,
+    checks.RELEASE_CASES.length,
+  );
   const f = fixture();
   const files = [...new Set(checks.RELEASE_CASES.map((test) => test.file))];
   const report = (release: boolean): TestReport => {
@@ -227,7 +221,7 @@ test('PR reports exclude release identities while scoped release reports require
         ...(release ? [] : [{ fullName: 'synthetic retained unit', status: 'passed' }]),
         ...checks.RELEASE_CASES.filter((test) => test.file === file).map((test) => ({
           fullName: test.title,
-          status: release && test.kind === 'mandatory' ? 'passed' : 'pending',
+          status: release ? 'passed' : 'pending',
         })),
       ],
     }));
@@ -240,21 +234,15 @@ test('PR reports exclude release identities while scoped release reports require
     };
   };
   try {
-    const pr = checks.analyzeTests(
-      report(false),
-      files,
-      f.cwd,
-      '',
-      { AI_DELIVERY_REAL_PACKAGE_ARCHIVE: '/explicit-historical-input' },
-      'pr',
-    );
+    const pr = checks.analyzeTests(report(false), files, f.cwd, 'pr');
     assert.equal(pr.passed, files.length);
     assert.equal(pr.total, files.length);
-    assert.deepEqual(pr.skips, []);
-    assert.equal(pr.laneExcluded.length, checks.RELEASE_CASES.length);
-    const release = checks.analyzeTests(report(true), files, f.cwd, '', {}, 'release');
-    assert.equal(release.passed, checks.RELEASE_CASES.filter((test) => test.kind === 'mandatory').length);
-    assert.equal(release.skips.length, checks.RELEASE_CASES.filter((test) => test.kind !== 'mandatory').length);
+    const skipped = report(false);
+    skipped.testResults[0]!.assertionResults[0]!.status = 'pending';
+    skipped.numPassedTests--;
+    assert.throws(() => checks.analyzeTests(skipped, files, f.cwd, 'pr'), /Unexpected skip/u);
+    const release = checks.analyzeTests(report(true), files, f.cwd, 'release');
+    assert.equal(release.passed, checks.RELEASE_CASES.length);
     for (const failure of ['missing', 'duplicate', 'unexpected', 'failed', 'pr-executed']) {
       const data = report(failure !== 'pr-executed');
       const tests = data.testResults[0]!.assertionResults;
@@ -267,7 +255,7 @@ test('PR reports exclude release identities while scoped release reports require
       data.numTotalTests = cases.length;
       data.numPassedTests = cases.filter((test) => test.status === 'passed').length;
       assert.throws(
-        () => checks.analyzeTests(data, files, f.cwd, '', {}, failure === 'pr-executed' ? 'pr' : 'release'),
+        () => checks.analyzeTests(data, files, f.cwd, failure === 'pr-executed' ? 'pr' : 'release'),
         failure,
       );
     }
@@ -313,10 +301,7 @@ test(
         file: relative(repository, row.file).replaceAll('\\', '/'),
         title: row.name.replaceAll(' > ', ' '),
       }));
-      const expected = checks.RELEASE_CASES.filter((test) => test.kind === 'mandatory').map(({ file, title }) => ({
-        file,
-        title,
-      }));
+      const expected = checks.RELEASE_CASES.map(({ file, title }) => ({ file, title }));
       assert.equal(actual.length, expected.length);
       const compare = (a: CaseIdentity, b: CaseIdentity) => JSON.stringify(a).localeCompare(JSON.stringify(b));
       assert.deepEqual(actual.sort(compare), expected.sort(compare));
@@ -841,7 +826,7 @@ test('explicit focused files run only their compilation and tests without instal
   }
 });
 
-test('invalid focused selection or local dependency install refuses before launching any gate', async () => {
+test('invalid focused selection refuses before launching any gate', async () => {
   for (const options of [
     { fast: true, testFiles: [] },
     { fast: true, testFiles: ['dist/missing.test.js'] },
@@ -849,7 +834,6 @@ test('invalid focused selection or local dependency install refuses before launc
     { fast: true, testFiles: ['dist/*.test.js'] },
     { fast: true, testFiles: ['dist/original.test.js', 'dist/original.test.js'] },
     { testFiles: ['dist/original.test.js'] },
-    { fast: true, install: true },
   ]) {
     const f = fixture();
     try {
@@ -863,7 +847,7 @@ test('invalid focused selection or local dependency install refuses before launc
       assert.equal(report.exitCode, 1);
       assert.equal(report.fullSuccess, false);
       assert.deepEqual(report.commands, []);
-      assert.match(report.error!, /focused|install|selection|explicit/iu);
+      assert.match(report.error!, /focused|selection|explicit/iu);
     } finally {
       f.cleanup();
     }
@@ -902,13 +886,11 @@ test('toolchain preflight rejects absent/inaccessible/wrong consumer before gate
     NODE_OPTIONS: '--require fictional',
     NODE_PATH: 'checkout-only',
     NPM_TOKEN: 'fictional-token',
-    AI_DELIVERY_REAL_PACKAGE_ARCHIVE: '/synthetic/explicit-historical.tgz',
   });
   assert.equal(env.GH_TOKEN, undefined);
   assert.equal(env.NODE_OPTIONS, undefined);
   assert.equal(env.NODE_PATH, undefined);
   assert.equal(env.NPM_TOKEN, undefined);
-  assert.equal(env.AI_DELIVERY_REAL_PACKAGE_ARCHIVE, '/synthetic/explicit-historical.tgz');
   assert.throws(() => checks.validateToolchain(repository, env), /AI_DELIVERY_NODE26_EXECUTABLE/u);
   assert.throws(
     () =>
@@ -1307,7 +1289,6 @@ function qualificationFixture() {
         release: {
           ...release,
           contractSha256: consumerProof.sha256(readFileSync(release.contractPath)),
-          historicalInputSupplied: false,
           temporary: { path: join(resultsDir, 'temporary'), dev: 1, ino: 1, quiescent: true, removed: true },
         },
         commands: [
@@ -1325,10 +1306,8 @@ function qualificationFixture() {
           lane: 'release',
           files: new Set(checks.RELEASE_CASES.map((test) => test.file)).size,
           total: checks.RELEASE_CASES.length,
-          passed: checks.RELEASE_CASES.filter((test) => test.kind === 'mandatory').length,
-          skips: checks.RELEASE_CASES.filter((test) => test.kind !== 'mandatory'),
+          passed: checks.RELEASE_CASES.length,
           selectedCases: checks.RELEASE_CASES.map(({ file, title }) => ({ file, title })),
-          laneExcluded: [],
         },
       };
       writeFileSync(join(resultsDir, 'result.json'), JSON.stringify(report));
@@ -1354,7 +1333,7 @@ function qualificationFixture() {
         signal: null,
         cleanupConfirmed: true,
       })),
-      tests: { files: 1, total: 1, passed: 1, skips: [] },
+      tests: { files: 1, total: 1, passed: 1 },
       selectedTestFiles: ['src/original.test.ts'],
       toolchain: f.toolchain,
       inventory: {
@@ -1613,7 +1592,7 @@ for (const mutation of ['zero-selection', 'counts', 'skip', 'inventory', 'comman
     try {
       f.mutate((report) => {
         if (mutation === 'zero-selection') report.selectedTestFiles = [];
-        if (mutation === 'counts') report.tests = { files: 1, total: 99, passed: 1, skips: [] };
+        if (mutation === 'counts') report.tests = { files: 1, total: 99, passed: 1 };
         if (mutation === 'skip')
           report.tests = {
             files: 1,

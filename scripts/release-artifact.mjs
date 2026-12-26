@@ -4,7 +4,7 @@ import { copyFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFi
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readArchive, sha256 } from './current-consumer.mjs';
-import { FULL_GATES, SKIP_ALLOWLIST } from './checks.mjs';
+import { FULL_GATES } from './checks.mjs';
 import {
   sourceIdentity,
   validateCheckpoint,
@@ -233,14 +233,8 @@ export function validateBundle(bundle, inputs) {
   assert.ok(producer.tests && producer.selectedTestFiles && producer.inventory);
   assert.ok(producer.tests.passed > 0 && producer.tests.files > 0);
   assert.equal(producer.tests.files, producer.selectedTestFiles.length);
-  assert.equal(producer.tests.total, producer.tests.passed + producer.tests.skips.length);
+  assert.equal(producer.tests.total, producer.tests.passed);
   assert.equal(new Set(producer.selectedTestFiles).size, producer.tests.files);
-  for (const skip of producer.tests.skips)
-    assert.ok(
-      SKIP_ALLOWLIST.some(
-        (allowed) => allowed.file === skip.file && allowed.title === skip.title && allowed.kind === skip.kind,
-      ),
-    );
   assert.equal(artifact.schemaVersion, 'ai-delivery.current-artifact-producer@1');
   assert.equal(artifact.status, 'passed');
   assert.deepEqual(artifact.pack.sourceBefore, checkpoint.source);

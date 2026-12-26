@@ -194,14 +194,13 @@ export function validateReleaseTests(input, checkpoint, checkpointReference, con
   assert.deepEqual(report.gates, ['tests']);
   assert.ok(report.omitted.length > 0);
   assert.ok(report.release, 'Release context is missing.');
-  const { contractSha256, historicalInputSupplied, temporary, ...context } = report.release;
+  const { contractSha256, temporary, ...context } = report.release;
   assert.deepEqual(
     context,
     releaseContext(checkpoint, checkpointReference),
     'Release proof belongs to different inputs.',
   );
   assert.equal(contractSha256, contractDigest, 'Release contract bytes differ.');
-  assert.equal(typeof historicalInputSupplied, 'boolean');
   assert.deepEqual(report.tree, checkpoint.source.fingerprint);
   assert.equal(report.toolchain?.controller.executable, checkpoint.contract.node24);
   assert.equal(report.toolchain.controller.version, 'v24.21.0');
@@ -230,23 +229,8 @@ export function validateReleaseTests(input, checkpoint, checkpointReference, con
   assert.ok(report.tests);
   assert.equal(report.tests.lane, 'release');
   assert.equal(report.tests.files, files.length);
-  assert.equal(report.tests.total, report.tests.passed + report.tests.skips.length);
-  const expected = RELEASE_CASES.filter(
-    (test) =>
-      test.kind === 'mandatory' || (test.kind === 'external-historical-qualification' && historicalInputSupplied),
-  );
-  assert.equal(report.tests.passed, expected.length, 'Mandatory release pass count differs.');
-  const skipped = report.tests.skips;
-  const expectedSkips = RELEASE_CASES.filter(
-    (test) =>
-      test.kind === 'parent-launched-helper' ||
-      (test.kind === 'external-historical-qualification' && !historicalInputSupplied),
-  );
-  assert.deepEqual(
-    skipped.map(({ file, title, kind }) => JSON.stringify({ file, title, kind })).sort(),
-    expectedSkips.map(({ file, title, kind }) => JSON.stringify({ file, title, kind })).sort(),
-    'Release skip identities differ from the explicit helper/historical inventory.',
-  );
+  assert.equal(report.tests.total, report.tests.passed);
+  assert.equal(report.tests.passed, RELEASE_CASES.length, 'Mandatory release pass count differs.');
   /** @param {{file:string,title:string}} test */
   const key = (test) => JSON.stringify([test.file, test.title]);
   assert.deepEqual(
@@ -507,16 +491,8 @@ export async function runQualification({
       });
     }
     const { checkpoint, candidate } = validateCheckpoint(checkpointPath, cwd, inspect);
-    result.source = checkpoint.source;
     result.checkpoint = reference(checkpointPath);
     const contract = checkpoint.contract;
-    assert.ok(contract.producer);
-    result.producer = { path: contract.producer.checksResultPath, sha256: contract.producer.checksResultSha256 };
-    result.artifact = { path: contract.producer.artifactReceiptPath, sha256: contract.producer.artifactReceiptSha256 };
-    const artifact = /** @type {{pack:{command:import('./checks.mjs').CommandRecord}}} */ (
-      JSON.parse(bytes(result.artifact.path).toString('utf8'))
-    );
-    result.pack = artifact.pack.command;
     persist();
     if (producerOnly) {
       result.status = 'incomplete';

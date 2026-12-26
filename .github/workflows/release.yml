@@ -143,7 +143,7 @@ jobs:
           import { RELEASE_CASES } from './scripts/checks.mjs';
           const env = process.env;
           if (!/^[a-f0-9]{40}$/.test(env.REVIEWED_SOURCE_SHA ?? '') || env.GITHUB_SHA !== env.REVIEWED_SOURCE_SHA) throw new Error('Diagnostic source differs from the reviewed workflow source.');
-          const inventory = RELEASE_CASES.map(({ file, title, kind }) => ({ file, title, kind }));
+          const inventory = RELEASE_CASES.map(({ file, title }) => ({ file, title }));
           if (new Set(inventory.map(({ file, title }) => JSON.stringify([file, title]))).size !== inventory.length) throw new Error('Diagnostic inventory contains duplicate identities.');
           const publicFiles = [...new Set(inventory.flatMap(({ file }) => [file, file.replace(/^dist\//u, 'src/').replace(/\.js$/u, '.ts')]))];
           const inventoryBinding = { sha256: createHash('sha256').update(JSON.stringify(inventory)).digest('hex'), caseCount: inventory.length, publicFileCount: publicFiles.length };
