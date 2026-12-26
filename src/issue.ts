@@ -334,6 +334,10 @@ const blockersAgree = (blockedBy: number[], text: string): boolean =>
     ? /^None\b/u.test(text)
     : blockedBy.every((number) => new RegExp(`#${String(number)}(?!\\d)`, 'u').test(text));
 
+/** An update that sends one of these rewrites the contract; one that sends none may still move the Status section. */
+const CONTRACT_KEYS = [...Object.keys(IssueWriteFields), 'body', 'park', 'defer', 'undefer'];
+const TRACKING_KEYS = ['status', 'blockedBy', 'blocks', 'parentIssueNumber'];
+
 function prepareIssueWrite(
   input: Partial<IssueFieldsInput> & {
     body?: string;
@@ -342,6 +346,8 @@ function prepareIssueWrite(
     undefer?: true;
     status?: { nextMilestone?: string; blockers?: string; latestJournal?: string };
     blockedBy?: number[];
+    blocks?: number[];
+    parentIssueNumber?: number | null;
     preserveHistory?: boolean;
     requireBuilder?: true;
     overrideReason?: string;
@@ -358,11 +364,9 @@ function prepareIssueWrite(
         );
   if (input.blockedBy !== undefined && patch?.blockers !== undefined && !blockersAgree(input.blockedBy, patch.blockers))
     throw new DeliveryError(BLOCKERS_DISAGREE);
-  const statusOnly =
-    patch !== undefined &&
-    Object.entries(input).every(
-      ([key, value]) => value === undefined || ['repo', 'issueNumber', 'status', 'projectStatus'].includes(key),
-    );
+  const sent = Object.entries(input).flatMap(([key, value]) => (value === undefined ? [] : [key]));
+  const bareStatus =
+    patch !== undefined && sent.every((key) => ['repo', 'issueNumber', 'status', 'projectStatus'].includes(key));
   const title = input.title ?? current?.title ?? '';
   const source = input.body ?? current?.body;
   const prior = current?.body ?? source;
@@ -375,8 +379,15 @@ function prepareIssueWrite(
           ...(current.issueType === null ? {} : { issueType: current.issueType }),
         });
   const currentLegacy = currentParsed?.legacy === true;
-  if (statusOnly && currentLegacy)
+  if (bareStatus && currentLegacy)
     throw new DeliveryError('Convert the legacy contract explicitly before a status-only update.');
+  // A body without the issue marker has no Status section to move, so it converts as before.
+  const statusOnly =
+    bareStatus ||
+    (current !== undefined &&
+      !currentLegacy &&
+      sent.some((key) => TRACKING_KEYS.includes(key)) &&
+      !sent.some((key) => CONTRACT_KEYS.includes(key)));
   const points = statusOnly ? currentParsed?.issue.points : (input.points ?? current?.points);
   const issueType = statusOnly ? currentParsed?.issue.issueType : (input.issueType ?? current?.issueType ?? undefined);
   const metadata = {
@@ -1744,7 +1755,9 @@ async function prepareIssueUpdate(context: DeliveryContext, input: UpdateIssueIn
   if (unblocks?.warning !== undefined) prepared.warnings.push(unblocks.warning);
   let historyBody: string | undefined;
   let priorContent: { title: string; body: string } | undefined =
-    input.status === undefined ? undefined : { title: currentContent.title, body: currentContent.body };
+    input.status !== undefined || (prepared.statusOnly && input.body !== undefined)
+      ? { title: currentContent.title, body: currentContent.body }
+      : undefined;
   if (input.preserveHistory === true && (input.title !== undefined || input.body !== undefined)) {
     const current = (await clients.rest.issues.get({ ...repo, issue_number: input.issueNumber })).data;
     if (current.number !== input.issueNumber || 'pull_request' in current)
