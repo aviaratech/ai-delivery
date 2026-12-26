@@ -126,7 +126,6 @@ export interface PluginResult {
   enabled?: boolean;
   skills?: string[];
   mcp?: { configuration: string; startup: string; version?: string; error?: string };
-  restartRequired?: boolean;
   recoveryRequired?: boolean;
   authProbe?: PluginAuthProbe;
   diagnostics?: {
@@ -755,7 +754,7 @@ async function command(
     cwd,
     [binary, ...args],
     signal,
-    { maxAggregateRssBytes: 1024 ** 3, minFreeDiskBytes: 256 * 1024 ** 2, maxNewOutputBytes: 512 * 1024 ** 2 },
+    { maxAggregateRssBytes: 1024 ** 3, minFreeDiskBytes: 256 * 1024 ** 2 },
     {
       starting: () => publish?.({ phase: 'starting' }),
       observed: (owned) =>
@@ -765,13 +764,10 @@ async function command(
           tracked: [...owned.tracked.values()].map(({ pid, identity: birth, pgid }) => ({ pid, birth, pgid })),
         }),
       idle: () => publish?.({ phase: 'idle' }),
-      assertQuiescent: () => {},
     },
     {
       environment: credentialFreeDoctor ? doctorEnvironment() : { ...process.env, DISABLE_AUTOUPDATER: '1' },
-      cwd,
       maxCapturedOutputBytes: 1024 * 1024,
-      stdoutOnly: true,
       failedOutput: (bytes) =>
         credentialFreeDoctor
           ? ' Native inventory failed; raw output withheld.'
@@ -1399,11 +1395,6 @@ export async function managePlugin(value: unknown): Promise<PluginResult> {
     throw new Error('Managed plugin directory contains unrecognized content.');
   ensurePrivateDirectoryDurably(target.directory);
   return withLock(target.statePath, {
-    projectRoot: target.directory,
-    timeout: 200,
-    onReleaseError: (error) => {
-      throw error;
-    },
     operation: async () => {
       state = readState(input, target);
       if (input.action === 'rollback') {

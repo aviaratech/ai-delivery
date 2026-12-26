@@ -3,18 +3,14 @@ import { createRequire, findPackageJSON } from 'node:module';
 import { types } from 'node:util';
 import { existsSync, readFileSync, readdirSync, realpathSync, statfsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
-import { digestBytes, digestValue, writeCreateOnly } from './delivery/common.js';
+import { digestBytes, digestValue } from './delivery/common.js';
 import { DeliveryError } from './errors.js';
-import { gitCommonDir } from './git.js';
 
-export interface VerificationResourceBounds {
+interface VerificationResourceBounds {
   maxAggregateRssBytes: number;
-  maxNewOutputBytes?: number;
   minFreeDiskBytes: number;
-  outputRoots?: readonly string[];
 }
 
 function availableDiskBytes(path: string): bigint {
@@ -163,19 +159,9 @@ function observeOwnedProcesses(state: OwnedProcessState, snapshot: Map<number, O
   return [...selected.values()];
 }
 
-function sampleOwnedTree(
-  state: OwnedProcessState,
-  repoRoot: string,
-  bounds: VerificationResourceBounds,
-  controllerRssBytes = 0,
-  includeControllerTree = false,
-): void {
-  const snapshot = processSnapshot();
-  const owned = observeOwnedProcesses(state, snapshot);
-  const controller = includeControllerTree
-    ? controllerTreeRssBytes(snapshot, new Set(owned.map((member) => member.pid)))
-    : controllerRssBytes;
-  const rssBytes = owned.reduce((total, member) => total + member.rssBytes, controller);
+function sampleOwnedTree(state: OwnedProcessState, repoRoot: string, bounds: VerificationResourceBounds): void {
+  const owned = observeOwnedProcesses(state, processSnapshot());
+  const rssBytes = owned.reduce((total, member) => total + member.rssBytes, process.memoryUsage().rss);
   if (!Number.isSafeInteger(rssBytes))
     throw new DeliveryError('Owned aggregate RSS is outside the safe integer range.');
   if (rssBytes > bounds.maxAggregateRssBytes) {
@@ -184,23 +170,6 @@ function sampleOwnedTree(
   const available = freeDiskBytes(repoRoot);
   if (available < bounds.minFreeDiskBytes)
     throw new DeliveryError(`Free disk fell below limit ${bounds.minFreeDiskBytes}.`);
-}
-
-/** Accounting includes the caller's tree; containment remains restricted to the recorded command. */
-function controllerTreeRssBytes(snapshot = processSnapshot(), excluded = new Set<number>()): number {
-  const controller = snapshot.get(process.pid);
-  if (controller === undefined || controller.status.startsWith('Z'))
-    throw new DeliveryError('Runtime setup controller resource observation is unavailable.');
-  const selected = new Set([process.pid]);
-  let bytes = process.memoryUsage().rss;
-  for (const pid of selected)
-    for (const member of snapshot.values())
-      if (member.ppid === pid && !member.status.startsWith('Z') && !selected.has(member.pid)) {
-        selected.add(member.pid);
-        if (!excluded.has(member.pid)) bytes += member.rssBytes;
-      }
-  if (!Number.isSafeInteger(bytes)) throw new DeliveryError('Controller aggregate RSS observation overflowed.');
-  return bytes;
 }
 
 export async function confirmOwnedCleanup(state: OwnedProcessState): Promise<void> {
@@ -281,7 +250,6 @@ interface VerificationWriter {
   starting(): void;
   observed(state: OwnedProcessState): void;
   idle(): void;
-  assertQuiescent(): void;
 }
 
 function producerContent(root: string) {
@@ -339,42 +307,27 @@ function producerContent(root: string) {
   return { code, dependencies: [...dependencies].sort(([a], [b]) => a.localeCompare(b)) };
 }
 
-function producerDigest(root = dirname(fileURLToPath(import.meta.url))): string {
-  return digestValue(producerContent(root));
-}
-
 /** @internal Retained public code is hashed as data; it is never imported or executed. */
 export function retainedWorktreeTransitionProducerDigest(distDirectory: string): string {
-  return producerDigest(realpathSync(distDirectory));
-}
-
-function writeCommandOutput(bytes: Buffer, commonDir: string): string {
-  const digest = digestBytes(bytes);
-  const path = join(commonDir, 'ai-delivery', 'verification@1', 'command-output', `${digest.slice(7)}.bin`);
-  writeCreateOnly(path, bytes, digest);
-  return digest;
+  return digestValue(producerContent(realpathSync(distDirectory)));
 }
 
 export function runStageCommand(
   repoRoot: string,
   argv: readonly string[],
-  abortSignal?: AbortSignal,
-  resourceBounds?: VerificationResourceBounds,
-  writer?: VerificationWriter,
-  execution?: {
+  abortSignal: AbortSignal,
+  resourceBounds: VerificationResourceBounds | undefined,
+  writer: VerificationWriter | undefined,
+  execution: {
     environment: NodeJS.ProcessEnv;
-    cwd?: string;
-    maxCapturedOutputBytes?: number;
-    includeControllerTree?: boolean;
-    onCaptured?(bytes: number): void;
+    maxCapturedOutputBytes: number;
     onCleanupFailure?(reason: string): void;
-    failedOutput?(bytes: Buffer): string;
-    stdoutOnly?: boolean;
+    failedOutput(bytes: Buffer): string;
   },
 ): Promise<Buffer> {
   const [executable, ...args] = argv;
   if (!executable) throw new DeliveryError('Policy selected an empty stage command.');
-  if (abortSignal?.aborted) throw new DeliveryError('Selected policy stage command cancelled.');
+  if (abortSignal.aborted) throw new DeliveryError('Selected policy stage command cancelled.');
   writer?.starting();
   return new Promise((resolve, reject) => {
     // The shell waits for our ownership receipt, then exec preserves its PID, birth identity and process group.
@@ -388,10 +341,10 @@ export function runStageCommand(
         ...args,
       ],
       {
-        cwd: execution?.cwd ?? repoRoot,
+        cwd: repoRoot,
         detached: process.platform !== 'win32',
         stdio: ['pipe', 'pipe', 'pipe'],
-        ...(execution === undefined ? {} : { env: execution.environment }),
+        env: execution.environment,
       },
     );
     const stdout: Buffer[] = [];
@@ -402,22 +355,14 @@ export function runStageCommand(
         : { rootPid: child.pid, sampled: false, tracked: new Map() };
     let outputBytes = 0;
     let retainedOutputBytes = 0;
-    const outputLimit = execution?.maxCapturedOutputBytes ?? 8 * 1024 * 1024;
+    const outputLimit = execution.maxCapturedOutputBytes;
     let failure: string | undefined;
     let cleanupFailure: string | undefined;
     let writerFailure: string | undefined;
     let closed = false;
     let settled = false;
     let commandReleased = false;
-    const failedOutput = (): string => {
-      try {
-        const bytes = Buffer.concat([...stdout, ...stderr]);
-        if (execution?.failedOutput) return execution.failedOutput(bytes);
-        return ` Command output ${writeCommandOutput(bytes, gitCommonDir(repoRoot))}.`;
-      } catch (error) {
-        return ` Command output persistence failed (${error instanceof Error ? error.message : String(error)}).`;
-      }
-    };
+    const failedOutput = (): string => execution.failedOutput(Buffer.concat([...stdout, ...stderr]));
     let closeTimer: NodeJS.Timeout | undefined;
     let exitPipeTimer: NodeJS.Timeout | undefined;
     let resourceTimer: NodeJS.Timeout | undefined;
@@ -425,7 +370,7 @@ export function runStageCommand(
       if (resourceTimer !== undefined) clearInterval(resourceTimer);
       if (closeTimer !== undefined) clearTimeout(closeTimer);
       if (exitPipeTimer !== undefined) clearTimeout(exitPipeTimer);
-      abortSignal?.removeEventListener('abort', onAbort);
+      abortSignal.removeEventListener('abort', onAbort);
       process.removeListener('SIGINT', onSigint);
       process.removeListener('SIGTERM', onSigterm);
     };
@@ -470,7 +415,7 @@ export function runStageCommand(
           child.stdout.destroy();
           child.stderr.destroy();
           child.unref();
-          execution?.onCleanupFailure?.('Owned command pipes did not close; descendant cleanup could not be verified.');
+          execution.onCleanupFailure?.('Owned command pipes did not close; descendant cleanup could not be verified.');
           reject(
             new DeliveryError(
               `Selected policy stage command failed (${failure}).${failedOutput()}${writerFailure === undefined ? '' : ` Writer state persistence failed (${writerFailure}).`} Owned process cleanup failed (owned command pipes did not close; descendant cleanup could not be verified).`,
@@ -481,26 +426,13 @@ export function runStageCommand(
     };
     const capture = (chunks: Buffer[], chunk: Buffer): void => {
       outputBytes += chunk.length;
-      execution?.onCaptured?.(outputBytes);
-      if (
-        execution !== undefined &&
-        resourceBounds?.maxNewOutputBytes !== undefined &&
-        outputBytes > resourceBounds.maxNewOutputBytes
-      ) {
-        stop('source-phase captured output exceeded remaining cumulative allowance');
-        return;
-      }
       if (outputBytes > outputLimit) {
         const remaining = outputLimit - retainedOutputBytes;
         if (remaining > 0) {
           chunks.push(Buffer.from(chunk.subarray(0, remaining)));
           retainedOutputBytes += Math.min(remaining, chunk.length);
         }
-        stop(
-          execution?.maxCapturedOutputBytes === undefined
-            ? 'captured output exceeded 8 MiB'
-            : `captured output exceeded ${outputLimit} bytes`,
-        );
+        stop(`captured output exceeded ${outputLimit} bytes`);
         return;
       }
       chunks.push(chunk);
@@ -530,14 +462,7 @@ export function runStageCommand(
           if (owned === undefined) throw new DeliveryError('Owned process identity is unavailable on this platform.');
           observeOwnedProcesses(owned, processSnapshot());
           writer?.observed(owned);
-          if (resourceBounds !== undefined)
-            sampleOwnedTree(
-              owned,
-              repoRoot,
-              resourceBounds,
-              execution === undefined ? 0 : process.memoryUsage().rss,
-              execution?.includeControllerTree,
-            );
+          if (resourceBounds !== undefined) sampleOwnedTree(owned, repoRoot, resourceBounds);
           if (!closed && failure === undefined && !commandReleased) {
             commandReleased = true;
             child.stdin.end('run\n');
@@ -553,23 +478,16 @@ export function runStageCommand(
     const onAbort = (): void => stop('cancelled');
     const onSigint = (): void => stop('cancelled by SIGINT');
     const onSigterm = (): void => stop('cancelled by SIGTERM');
-    abortSignal?.addEventListener('abort', onAbort, { once: true });
+    abortSignal.addEventListener('abort', onAbort, { once: true });
     process.once('SIGINT', onSigint);
     process.once('SIGTERM', onSigterm);
-    if (abortSignal?.aborted) onAbort();
+    if (abortSignal.aborted) onAbort();
     const handleClose = async (code: number | null, signal: NodeJS.Signals | null): Promise<void> => {
       closed = true;
       if (settled) return;
       if (failure === undefined && owned !== undefined) {
         try {
-          if (resourceBounds !== undefined)
-            sampleOwnedTree(
-              owned,
-              repoRoot,
-              resourceBounds,
-              execution === undefined ? 0 : process.memoryUsage().rss,
-              execution?.includeControllerTree,
-            );
+          if (resourceBounds !== undefined) sampleOwnedTree(owned, repoRoot, resourceBounds);
           if (!owned.sampled) throw new DeliveryError('Owned process resource observation was unavailable.');
           const remaining = observeOwnedProcesses(owned, processSnapshot());
           if (remaining.length > 0) throw new DeliveryError('A sampled owned descendant survived command exit.');
@@ -596,7 +514,7 @@ export function runStageCommand(
           }
         }
         settled = true;
-        if (cleanupFailure !== undefined) execution?.onCleanupFailure?.(cleanupFailure);
+        if (cleanupFailure !== undefined) execution.onCleanupFailure?.(cleanupFailure);
         reject(
           new DeliveryError(
             `Selected policy stage command failed (${reason}). Command exit ${String(code)}${signal === null ? '' : ` signal ${signal}`}.${failedOutput()}${writerFailure === undefined ? '' : ` Writer state persistence failed (${writerFailure}).`}${cleanupFailure === undefined ? '' : ` Owned process cleanup failed (${cleanupFailure}).`}`,
@@ -606,7 +524,7 @@ export function runStageCommand(
       }
       writer?.idle();
       settled = true;
-      resolve(execution?.stdoutOnly ? Buffer.concat(stdout) : Buffer.concat([...stdout, ...stderr], outputBytes));
+      resolve(Buffer.concat(stdout));
     };
     child.once('close', (code, signal) => {
       void handleClose(code, signal)

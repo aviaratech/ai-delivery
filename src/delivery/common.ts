@@ -1,19 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { basename, dirname, join } from 'node:path';
-import {
-  closeSync,
-  fstatSync,
-  fsyncSync,
-  linkSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { createHash } from 'node:crypto';
+import { closeSync, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 import { z } from 'zod';
 
 export const ShaSchema = z.string().regex(/^[a-f0-9]{40}$/u);
@@ -42,15 +28,11 @@ export function digestBytes(bytes: Uint8Array): `sha256:${string}` {
   return `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 }
 
-export function assertPrivateFile(path: string, bounds?: { maxBytes?: number; expectedBytes?: number }): Buffer {
+export function assertPrivateFile(path: string, maxBytes: number): Buffer {
   const metadata = lstatSync(path);
   if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.nlink !== 1 || (metadata.mode & 0o777) !== 0o600)
     throw new Error('Delivery evidence must be a private regular file.');
-  if (bounds === undefined) return readFileSync(path);
-  if (
-    (bounds.maxBytes !== undefined && metadata.size > bounds.maxBytes) ||
-    (bounds.expectedBytes !== undefined && metadata.size !== bounds.expectedBytes)
-  )
+  if (metadata.size > maxBytes)
     throw new Error('Delivery evidence size exceeds its bound or differs from retained evidence.');
   const descriptor = openSync(path, 'r');
   try {
@@ -93,61 +75,4 @@ export function assertPrivateFile(path: string, bounds?: { maxBytes?: number; ex
   } finally {
     closeSync(descriptor);
   }
-}
-
-function syncEvidenceDirectory(path: string): void {
-  const directory = openSync(dirname(path), 'r');
-  try {
-    fsyncSync(directory);
-  } finally {
-    closeSync(directory);
-  }
-}
-
-export function writeCreateOnly(path: string, bytes: Buffer, bytesDigest?: string): string {
-  // Only byte-addressed output can have identical competing values and use atomic replacement.
-  if (
-    bytesDigest !== undefined &&
-    (bytesDigest !== digestBytes(bytes) || basename(path) !== `${bytesDigest.slice(7)}.bin`)
-  )
-    throw new Error('Immutable output path does not bind its bytes.');
-  try {
-    if (!assertPrivateFile(path, { expectedBytes: bytes.length }).equals(bytes))
-      throw new Error('Content addressed evidence path collision.');
-    syncEvidenceDirectory(path);
-    return path;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const temporary = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
-  const fd = openSync(temporary, 'wx', 0o600);
-  let renamed = false;
-  try {
-    try {
-      writeFileSync(fd, bytes);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    try {
-      if (bytesDigest === undefined) linkSync(temporary, path);
-      else {
-        renameSync(temporary, path);
-        renamed = true;
-      }
-    } catch (error) {
-      if (
-        (error as NodeJS.ErrnoException).code !== 'EEXIST' ||
-        !assertPrivateFile(path, { expectedBytes: bytes.length }).equals(bytes)
-      )
-        throw error;
-    }
-  } finally {
-    if (!renamed) unlinkSync(temporary);
-  }
-  syncEvidenceDirectory(path);
-  if (!assertPrivateFile(path, { expectedBytes: bytes.length }).equals(bytes))
-    throw new Error('Content addressed evidence write failed.');
-  return path;
 }

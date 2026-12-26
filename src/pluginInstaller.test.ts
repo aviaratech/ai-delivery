@@ -1496,6 +1496,19 @@ test('the filtered managed catalogue still enforces the 1 MiB capture ceiling', 
   );
 });
 
+test('a held plugin lock refuses before any native command and installs once it is released', async () => {
+  doctorFixture(true);
+  const response = fixture.responses[0]!;
+  const lock = join(fixture.home, '.cache/ai-delivery/plugins/codex/user/state.json.lock');
+  mkdirSync(lock);
+  await assert.rejects(managePlugin(input()), /holds the plugin lock/u);
+  assert.deepEqual(fixture.commands, []);
+  rmSync(lock, { recursive: true });
+  fixture.responses = ['codex-cli 0.162.1', response, response];
+  const installed = await managePlugin(input());
+  assert.equal(installed.version, '0.3.21');
+});
+
 for (const [name, readback, error] of [
   [
     'missing registration',
