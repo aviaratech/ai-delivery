@@ -444,6 +444,27 @@ test.each([
   assert.deepEqual(f.writes, writes);
 });
 
+test('a full parent refuses a move before any write and leaves other edits of its children alone', async () => {
+  const f = batchFixture();
+  Object.assign(f.rows.get(5)!, { sub_issues_summary: { total: 100 } });
+  f.parents.set(1, 4);
+  f.parents.set(2, 5);
+  f.statuses.set(2, 'Queued');
+  const refusal = "Issue #5 already has 100 sub-issues, GitHub's limit. Choose another parent or remove one first.";
+
+  const moved = await runBatch({ items: [{ issueNumber: 1, parentIssueNumber: 5 }] });
+  assert.equal(moved.results[0]!.status, 'failed', JSON.stringify(moved));
+  assert.equal(moved.results[0]!.reason, refusal);
+  await assert.rejects(issue.updateIssue(f.context, { issueNumber: 1, parentIssueNumber: 5 }), { message: refusal });
+  assert.deepEqual(f.writes, []);
+  assert.equal(f.parents.get(1), 4);
+
+  const blocked = await runBatch({ items: [{ issueNumber: 2, blockedBy: [3] }] });
+  assert.equal(blocked.results[0]!.status, 'applied', JSON.stringify(blocked));
+  const same = await runBatch({ items: [{ issueNumber: 2, parentIssueNumber: 5 }] });
+  assert.equal(same.results[0]!.status, 'unchanged', JSON.stringify(same));
+});
+
 test('correctable local batch refusals retain distinct bounded reasons', async () => {
   const f = batchFixture();
   const result = await runBatch({
