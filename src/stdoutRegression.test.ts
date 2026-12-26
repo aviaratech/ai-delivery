@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { Octokit } from '@octokit/rest';
 import { afterEach, test, vi } from 'vitest';
 
-import { parseDeliveryConfig } from './config/deliveryConfig.js';
+import type { DeliveryConfig } from './config/deliveryConfig.js';
 import { syntheticDiscoveryConfig } from './fixtures/discovery.js';
 import type { GitHubClients } from './github/client.js';
 import type { ProjectDeliveryStatus, ProjectDeliveryStatusReadback } from './github/projectDelivery.js';
@@ -169,10 +169,8 @@ function fixture(developmentFails = false): { context: DeliveryContext; cleanup:
       throw new Error('Unexpected synthetic stdout query.');
     }) as GitHubClients['graphql'],
   };
-  const config = parseDeliveryConfig({
+  const config: DeliveryConfig = {
     ...syntheticDiscoveryConfig,
-    schemaVersion: 'ai-delivery.config@2',
-    policy: { contract: 'RepositoryDeliveryPolicy@1', module: './policy.mjs' },
     roles: {
       author: { identity: 'host-author', authSource: 'personal', credentialEnv: { token: 'AUTHOR_TOKEN' } },
       reviewer: {
@@ -184,11 +182,7 @@ function fixture(developmentFails = false): { context: DeliveryContext; cleanup:
         },
       },
     },
-    commandPolicy: {
-      checks: { format: 'REQUIRED', gitClean: 'REQUIRED', lint: 'REQUIRED', test: 'REQUIRED', typecheck: 'REQUIRED' },
-      timeoutsMs: { lint: 60000, test: 60000, typecheck: 60000 },
-    },
-  });
+  };
   return {
     context: { root, repo: { owner: 'example', repo: 'widget' }, clients, config },
     cleanup: () => rmSync(root, { recursive: true, force: true }),

@@ -4,7 +4,6 @@ import { z } from 'zod';
 import type {
   DeliveryConfig,
   GitHubDeliveryConfig,
-  LoadedDeliveryConfig,
   LoadedGitHubConfig,
   LoadedDeliverySettings,
 } from './config/deliveryConfig.js';
@@ -228,7 +227,7 @@ export interface DeliveryContext {
   signal?: AbortSignal;
   clients: GitHubClients;
   reviewerClients?: GitHubClients;
-  configuration?: LoadedDeliveryConfig | LoadedGitHubConfig;
+  configuration?: LoadedGitHubConfig;
   projectConfiguration?: ProjectDeliveryConfiguration;
   config: DeliveryConfig | GitHubDeliveryConfig;
   repo: RepoCoordinates;
@@ -534,7 +533,7 @@ export async function createIssue(
 ): Promise<{
   body: string;
   created: { number: number; title: string; url: string };
-  routing?: LoadedDeliveryConfig['routing'];
+  routing?: LoadedGitHubConfig['routing'];
   warnings: IssueDiagnostic[];
 }> {
   if (context.clients.role !== 'author') throw new DeliveryError('Issue writes require the configured author role.');
@@ -2730,7 +2729,7 @@ export interface IssueInfo {
   childProgress?: IssueChildProgress | IssueChildCounts;
   deferred?: IssueDeferralData | null;
   builder?: BuilderTierData | null;
-  routing?: LoadedDeliveryConfig['routing'];
+  routing?: LoadedGitHubConfig['routing'];
   blockedBy: number[];
   body: string;
   issueNumber: number;
