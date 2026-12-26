@@ -101,10 +101,15 @@ test('blocker and relationship updates change only Status and keep the preserved
   for (const patch of trackingPatches) {
     const f = legacyFixture();
     f.controls.livePoints = 4;
+    f.controls.unlinked = 'blockedBy' in patch;
     const before = f.live.body;
     const result = await updateIssue(f.context, { issueNumber: 17, ...patch });
     assert.equal(outside(result.body), outside(before), JSON.stringify(patch));
     assert.equal(f.comments.length, 0);
+    if ('blockedBy' in patch) {
+      assert.match(result.body, /\*\*Blockers:\*\* #18/u, JSON.stringify(patch));
+      assert.equal(f.controls.unlinked, false, 'the native blocker is added');
+    }
   }
   const f = legacyFixture();
   const edited = await updateIssue(f.context, { issueNumber: 17, blockedBy: [18], outcome: 'Refuse empty input.' });
@@ -562,6 +567,7 @@ function fixture() {
     blockers: false,
     blockerClosed: false,
     blockerConflict: false,
+    unlinked: false,
     missingNative: false,
     closeAfterReason: false,
     trackingParent: false,
@@ -822,6 +828,10 @@ function fixture() {
           if (controls.branchFailure) throw new Error('Lost branch response');
           return { createLinkedBranch: { linkedBranch: { ref: { name: fields.name, target: { oid: fields.oid } } } } };
         }
+        if (query.includes('addBlockedBy')) {
+          controls.unlinked = false;
+          return {};
+        }
         if (query.includes('blockedBy(first:'))
           return {
             repository: {
@@ -831,17 +841,18 @@ function fixture() {
                 repository: { nameWithOwner: 'example/widget' },
                 parent: null,
                 blockedBy: {
-                  nodes: controls.blockers
-                    ? [
-                        {
-                          id: 'ISSUE18',
-                          number: 18,
-                          title: 'Resolve prerequisite',
-                          state: controls.blockerClosed && !controls.blockerConflict ? 'CLOSED' : 'OPEN',
-                          repository: { nameWithOwner: 'example/widget' },
-                        },
-                      ]
-                    : [],
+                  nodes:
+                    controls.blockers && !controls.unlinked
+                      ? [
+                          {
+                            id: 'ISSUE18',
+                            number: 18,
+                            title: 'Resolve prerequisite',
+                            state: controls.blockerClosed && !controls.blockerConflict ? 'CLOSED' : 'OPEN',
+                            repository: { nameWithOwner: 'example/widget' },
+                          },
+                        ]
+                      : [],
                   pageInfo: { hasNextPage: false, endCursor: null },
                 },
               },
