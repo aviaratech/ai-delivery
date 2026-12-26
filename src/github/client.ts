@@ -37,7 +37,7 @@ export interface GitHubClients {
   credentialSource?: string;
   effectiveContentsPermission?: DeliveryPermission | 'admin';
   role: DeliveryRole;
-  appActorLogin?: (signal?: AbortSignal) => Promise<string>;
+  appActorLogin?: () => Promise<string>;
   authenticatedAuthor?: (signal?: AbortSignal) => Promise<{ actorLogin: string; credentialIdentity: string }>;
   graphql: typeof GraphQLType;
   rest: Octokit;
@@ -227,12 +227,11 @@ export async function createDeliveryGitHubClients(input: {
     });
     const appActorLogin =
       input.role === 'reviewer'
-        ? async (signal?: AbortSignal) => {
-            const requestSignal = signal ?? input.signal;
+        ? async () => {
             try {
               const app = await new Octokit({
                 auth: (await auth({ type: 'app' })).token,
-                ...(requestSignal === undefined ? {} : { request: { signal: requestSignal } }),
+                ...(input.signal === undefined ? {} : { request: { signal: input.signal } }),
               }).rest.apps.getAuthenticated();
               if (!app.data || app.data.id !== Number(credentials.appId) || !app.data.slug) {
                 throw new DeliveryError('Reviewer GitHub App identity did not match its configured App ID.');
