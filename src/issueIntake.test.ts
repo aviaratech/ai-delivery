@@ -81,6 +81,59 @@ test('status-only patches preserve every outside-Status byte including canonical
   assert.equal(f.comments.length, 0);
 });
 
+const trackingPatches = [
+  { blockedBy: [18] },
+  { blockedBy: [18], status: { blockers: '#18' } },
+  { blocks: [] },
+  { parentIssueNumber: null },
+  { status: { nextMilestone: 'Await review' }, milestone: 3 },
+];
+
+function legacyFixture() {
+  const f = fixture();
+  f.live.body = renderIssueBody({ ...ready(), legacyBody: 'Preserved plan.\n' });
+  f.controls.blockers = true;
+  return f;
+}
+
+test('blocker and relationship updates change only Status and keep the preserved legacy body', async () => {
+  const outside = (body: string) => body.replace(/(## Status\n\n)[\s\S]*?(\n\n## Problem)/u, '$1$2');
+  for (const patch of trackingPatches) {
+    const f = legacyFixture();
+    f.controls.livePoints = 4;
+    const before = f.live.body;
+    const result = await updateIssue(f.context, { issueNumber: 17, ...patch });
+    assert.equal(outside(result.body), outside(before), JSON.stringify(patch));
+    assert.equal(f.comments.length, 0);
+  }
+  const f = legacyFixture();
+  const edited = await updateIssue(f.context, { issueNumber: 17, blockedBy: [18], outcome: 'Refuse empty input.' });
+  assert.doesNotMatch(edited.body, /## Preserved legacy body/u);
+  assert.equal(f.comments.length, 1);
+});
+
+test('blocker and relationship updates refuse a drifted or hand-edited body', async () => {
+  for (const patch of trackingPatches) {
+    const f = legacyFixture();
+    f.controls.driftBeforeUpdate = true;
+    await assert.rejects(updateIssue(f.context, { issueNumber: 17, ...patch }), /content changed/u);
+    assert.equal(f.writes.length, 0);
+  }
+  const f = legacyFixture();
+  f.live.body = f.live.body.replace('## Problem\n\n', '## Problem\n\nHand edit. ');
+  await assert.rejects(updateIssue(f.context, { issueNumber: 17, blockedBy: [18] }), /body\.canonical/u);
+  assert.equal(f.writes.length, 0);
+});
+
+test('a blocker update still converts a body without the issue marker', async () => {
+  const f = fixture();
+  f.live.body =
+    '## Problem\n\nOld plan.\n\n## Outcome\n\nKeep it.\n\n## Acceptance criteria\n\n- [ ] Refuse empty input.\n  Verified by: A test.\n\n## Out of scope\n\n- Storage.\n';
+  f.controls.blockers = true;
+  const result = await updateIssue(f.context, { issueNumber: 17, blockedBy: [18] });
+  assert.match(result.body, /\*\*Blockers:\*\* #18/u);
+});
+
 test('explicit Project status records its reason without rewriting native issue fields', async () => {
   const f = fixture();
   const before = f.live.body;
