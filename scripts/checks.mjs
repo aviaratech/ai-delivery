@@ -34,8 +34,8 @@ import { fileURLToPath } from 'node:url';
 /** @typedef {{result?:{url:string, functions:{ranges:{startOffset:number,endOffset:number,count:number}[]}[]}[]}} V8Report */
 /** @typedef {Partial<CommandRecord> & {stage:string, command:string[], status:string, directory:string}} StageRecord */
 /** @typedef {{path:string,dev:number,ino:number,quiescent:boolean,removed:boolean,error?:string}} ReleaseTemporary */
-/** @typedef {{schemaVersion:string, runId:string, startedAt:string, scope:string, status:string, fullSuccess:boolean, artifactQualified:boolean, artifactOmitted:string[], gates:string[], omitted:string[], commands:StageRecord[], resultsDir:string, timeoutMs:number, cancellationGraceMs:number, tree?:TreeIdentity, verifiedHead?:{sha:string,tree:string}, toolchain?:Toolchain, environmentKeys?:string[], selectedTestFiles?:string[], tests?:ReturnType<typeof analyzeTests>, release?:ReleaseContext & {contractSha256:string,historicalInputSupplied:boolean,temporary?:ReleaseTemporary}, observedTests?:{files:number,total:number,passed:number,failed:number,skips:{file:string,title:string,reason:string}[]}, inventory?:ReturnType<typeof analyzeInventory>, coverage?:ReturnType<typeof coverageBaseline>, error?:string, completedAt?:string, exitCode?:number}} CheckReport */
-/** @typedef {{cwd?:string, resultsDir?:string, fast?:boolean, testFiles?:string[], buildPlugin?:boolean, release?:ReleaseContext, install?:boolean, stagedTree?:string, signal?:AbortSignal, timeoutMs?:number, execute?:typeof executeCommand, toolchain?:typeof validateToolchain, environment?:Environment}} CheckOptions */
+/** @typedef {{schemaVersion:string, runId:string, startedAt:string, scope:string, status:string, fullSuccess:boolean, artifactQualified:boolean, artifactOmitted:string[], gates:string[], omitted:string[], commands:StageRecord[], resultsDir:string, timeoutMs:number, cancellationGraceMs:number, tree?:TreeIdentity, verifiedHead?:{sha:string,tree:string}, toolchain?:Toolchain, environmentKeys?:string[], selectedTestFiles?:string[], tests?:ReturnType<typeof analyzeTests>, release?:ReleaseContext & {contractSha256:string,temporary?:ReleaseTemporary}, observedTests?:{files:number,total:number,passed:number,failed:number,skips:{file:string,title:string}[]}, inventory?:ReturnType<typeof analyzeInventory>, coverage?:ReturnType<typeof coverageBaseline>, error?:string, completedAt?:string, exitCode?:number}} CheckReport */
+/** @typedef {{cwd?:string, resultsDir?:string, fast?:boolean, testFiles?:string[], buildPlugin?:boolean, release?:ReleaseContext, stagedTree?:string, signal?:AbortSignal, timeoutMs?:number, execute?:typeof executeCommand, toolchain?:typeof validateToolchain, environment?:Environment}} CheckOptions */
 
 /** @param {unknown} error */
 export function errorMessage(error) {
@@ -44,18 +44,16 @@ export function errorMessage(error) {
 
 export const FULL_GATES = ['format', 'lint', 'types', 'build', 'tests', 'inventory'];
 export const FAST_GATES = ['format', 'lint', 'types'];
-/** @type {(CaseIdentity & {kind:"mandatory"|"external-historical-qualification"|"parent-launched-helper"})[]} */
+/** @type {CaseIdentity[]} */
 export const RELEASE_CASES = [
   {
     file: 'dist/lifecycle.test.js',
     title: 'Node 26 packed public exports load from a consumer',
-    kind: 'mandatory',
   },
   {
     file: 'dist/pluginPackaging.test.js',
     title:
       'the packed launcher creates, updates and journals repository B from a non-Git directory without an identity environment',
-    kind: 'mandatory',
   },
   ...[
     {
@@ -101,7 +99,7 @@ export const RELEASE_CASES = [
         'update reads back its managed version without capturing an unrelated catalogue over 1 MiB',
       ],
     },
-  ].flatMap(({ file, titles }) => titles.map((title) => ({ file, title, kind: /** @type {const} */ ('mandatory') }))),
+  ].flatMap(({ file, titles }) => titles.map((title) => ({ file, title }))),
   ...[
     {
       file: 'dist/contributorChecks.test.js',
@@ -226,7 +224,7 @@ export const RELEASE_CASES = [
         'sequential setup operations may exceed the former aggregate budget while each operation stays bounded',
       ],
     },
-  ].flatMap(({ file, titles }) => titles.map((title) => ({ file, title, kind: /** @type {const} */ ('mandatory') }))),
+  ].flatMap(({ file, titles }) => titles.map((title) => ({ file, title }))),
   ...[
     {
       file: 'dist/contributorChecks.test.js',
@@ -256,7 +254,7 @@ export const RELEASE_CASES = [
         'synthetic actual Node24 coverage parent preserves reused explicit env; frozen=true',
       ],
     },
-  ].flatMap(({ file, titles }) => titles.map((title) => ({ file, title, kind: /** @type {const} */ ('mandatory') }))),
+  ].flatMap(({ file, titles }) => titles.map((title) => ({ file, title }))),
   ...[
     'failure-log scanner gates upload and preserves unrelated resources after success',
     'failure-log scanner gates upload and preserves unrelated resources after image-pull',
@@ -276,118 +274,94 @@ export const RELEASE_CASES = [
     'failure-log scanner gates upload and preserves unrelated resources after directory-error',
     'failure-log scanner gates upload and preserves unrelated resources after malformed-ack',
     'failed qualification refuses fifo test logs while retaining the safe projection',
-  ].map((title) => ({ file: 'dist/releaseWorkflow.test.js', title, kind: /** @type {const} */ ('mandatory') })),
+  ].map((title) => ({ file: 'dist/releaseWorkflow.test.js', title })),
   {
     file: 'dist/issue63Routes.test.js',
     title: 'actual CLI declares guard fields on every alias',
-    kind: 'mandatory',
   },
   {
     file: 'dist/pluginInstaller.test.js',
     title: 'preview refuses a FIFO configuration without blocking in codex',
-    kind: 'mandatory',
   },
   {
     file: 'dist/pluginInstaller.test.js',
     title: 'preview refuses a FIFO configuration without blocking in claude-code',
-    kind: 'mandatory',
   },
   {
     file: 'dist/targetRepositoryExecution.test.js',
     title: 'CLI mcp:serve initializes and serves a real stdio request without target code execution',
-    kind: 'mandatory',
   },
   {
     file: 'dist/toolOutput.test.js',
     title: 'actual CLI output flags []',
-    kind: 'mandatory',
   },
   {
     file: 'dist/toolOutput.test.js',
     title: "actual CLI output flags [ '--json' ]",
-    kind: 'mandatory',
   },
   {
     file: 'dist/toolOutput.test.js',
     title: "actual CLI output flags [ '--verbose' ]",
-    kind: 'mandatory',
   },
   {
     file: 'dist/toolOutput.test.js',
     title: "actual CLI output flags [ '--json', '--verbose' ]",
-    kind: 'mandatory',
   },
   {
     file: 'dist/issueIntake.test.js',
     title: 'CLI typed field files reach status privacy validation before configuration',
-    kind: 'mandatory',
   },
   {
     file: 'dist/issueIntake.test.js',
     title:
       'actual compiled stdio MCP returns every Ready diagnostic before credentials and refuses a foreign caller repo',
-    kind: 'mandatory',
   },
   {
     file: 'dist/issueIntake.test.js',
     title: 'intake skill example is Ready and every CLI line has actual required options and an explicit identity',
-    kind: 'mandatory',
   },
   {
     file: 'dist/cliResult.test.js',
     title: 'actual CLI serializes incomplete native update evidence and exits nonzero',
-    kind: 'mandatory',
   },
   {
     file: 'dist/cliResult.test.js',
     title: 'CLI version agrees with its adjacent package independently of caller cwd',
-    kind: 'mandatory',
   },
   {
     file: 'dist/cliResult.test.js',
     title: 'CLI preserves recoverable start JSON and exits nonzero after creation failure',
-    kind: 'mandatory',
   },
   {
     file: 'dist/cliResult.test.js',
     title: 'CLI known-issue incomplete start preserves recovery JSON and exits nonzero',
-    kind: 'mandatory',
   },
   {
     file: 'dist/cliResult.test.js',
     title: 'the extracted real CLI error renderer preserves ordinary refusal, exit and stdout',
-    kind: 'mandatory',
   },
   {
     file: 'dist/cliResult.test.js',
     title: 'the real CLI renderer bounds diagnostics and leaves the unchanged refusal line last',
-    kind: 'mandatory',
   },
   {
     file: 'dist/cliResult.test.js',
     title: 'CLI batch partial failure prints every result before returning nonzero',
-    kind: 'mandatory',
   },
   {
     file: 'dist/cliResult.test.js',
     title: 'actual CLI batch input validates before configuration or native access',
-    kind: 'mandatory',
   },
   {
     file: 'dist/dependencyCompatibility.test.js',
     title: 'SDK stdio starts a synthetic server, discovers a tool, validates input and closes',
-    kind: 'mandatory',
   },
   {
     file: 'dist/prAssociation.test.js',
     title:
       'directory-independent exact-PR contract documents explicit issue/PR selection in actual CLI help without credentials or a checkout',
-    kind: 'mandatory',
   },
 ];
-
-/** @type {{file:string,title:string,reason:string,kind:'external-historical-qualification'|'parent-launched-helper'}[]} */
-export const SKIP_ALLOWLIST = [];
 
 /** @param {Environment} [input] @returns {Environment} */
 export function safeEnvironment(input = process.env) {
@@ -408,7 +382,6 @@ export function safeEnvironment(input = process.env) {
     'npm_config_userconfig',
     'npm_config_globalconfig',
     'AI_DELIVERY_NODE26_EXECUTABLE',
-    'AI_DELIVERY_REAL_PACKAGE_ARCHIVE',
     'AI_DELIVERY_TEST_LANE',
     'AI_DELIVERY_RELEASE_CONTRACT',
   ]) {
@@ -478,7 +451,7 @@ function walk(root, path = '') {
 }
 
 /** @param {string} file */
-export function compiledTestFile(file) {
+function compiledTestFile(file) {
   return file.replace(/^src\/(.*)\.test\.ts$/u, 'dist/$1.test.js');
 }
 
@@ -774,8 +747,8 @@ export async function executeCommand(
   return record;
 }
 
-/** @param {TestReport} report @param {string[]} expected @param {string} cwd @param {string} output @param {Environment} [env] @param {'pr'|'release'} [lane] */
-export function analyzeTests(report, expected, cwd, output, env = {}, lane = 'pr') {
+/** @param {TestReport} report @param {string[]} expected @param {string} cwd @param {'pr'|'release'} [lane] */
+export function analyzeTests(report, expected, cwd, lane = 'pr') {
   assert.ok(lane === 'pr' || lane === 'release', 'Unknown test lane.');
   assert.equal(report.success, true, 'Vitest did not report success.');
   assert.ok(
@@ -816,82 +789,22 @@ export function analyzeTests(report, expected, cwd, output, env = {}, lane = 'pr
       (test) => key(compiledTestFile(test.file), test.fullName) === key(expected.file, expected.title),
     );
     assert.ok(observed.length <= 1, 'A release identity executed more than once.');
-    if (lane === 'release') assert.equal(observed.length, 1, 'Required release identity is missing.');
-    if (
-      lane === 'release' &&
-      (expected.kind === 'mandatory' ||
-        (expected.kind === 'external-historical-qualification' && env.AI_DELIVERY_REAL_PACKAGE_ARCHIVE))
-    ) {
+    if (lane === 'release') {
       assert.equal(observed.length, 1, 'Required release case is missing.');
       assert.equal(observed[0].status, 'passed', 'Required release case did not pass.');
     }
-    if (
-      lane === 'release' &&
-      expected.kind === 'external-historical-qualification' &&
-      !env.AI_DELIVERY_REAL_PACKAGE_ARCHIVE
-    )
-      assert.ok(
-        observed.every((test) => test.status !== 'passed'),
-        'Historical qualification ran without its genuine input.',
-      );
   }
   const owned = cases.filter((test) => (lane === 'release' ? releaseCase(test) : !releaseCase(test)));
   const passed = owned.filter((test) => test.status === 'passed');
   assert.ok(passed.length, 'Zero passing owned cases cannot establish success.');
-  const skips = owned
-    .filter((test) => ['pending', 'skipped'].includes(test.status))
-    .map((test) => {
-      const allowed = SKIP_ALLOWLIST.find(
-        (entry) => entry.file === compiledTestFile(test.file) && entry.title === test.fullName,
-      );
-      assert.ok(allowed, `Unexpected skip: ${test.file}: ${test.fullName}`);
-      assert.ok(
-        allowed.kind !== 'external-historical-qualification' || !env.AI_DELIVERY_REAL_PACKAGE_ARCHIVE,
-        'Historical archive qualification skipped despite explicit AI_DELIVERY_REAL_PACKAGE_ARCHIVE input.',
-      );
-      return { ...allowed, file: test.file };
-    });
-  for (const helper of skips.filter((entry) => entry.kind === 'parent-launched-helper')) {
-    const cli = compiledTestFile(helper.file) === 'dist/setupCli.test.js';
-    const parents = cli
-      ? [
-          'CLI stage and admit execute the same public producer with explicit authority and prior absence',
-          'CLI preparation failure retains owned evidence through native drain',
-          'CLI preparation cancel retains owned evidence through native drain',
-        ]
-      : [
-          'stopped setup owners stay busy and orphan recovery confirms cleanup before retrying the incomplete install',
-          'native stopped setup owners stay busy and orphan recovery confirms cleanup before retrying the incomplete install',
-        ];
-    for (const title of parents)
-      assert.ok(
-        passed.some((test) => compiledTestFile(test.file) === compiledTestFile(helper.file) && test.fullName === title),
-        'Parent-launched helper parent did not pass.',
-      );
-    assert.ok(
-      output.includes(cli ? 'SETUP_CLI_PHASE_RECEIPT' : 'SETUP_INTERRUPTION_RECEIPT'),
-      'Parent-launched helper proof is missing.',
-    );
-  }
+  const skipped = owned.find((test) => ['pending', 'skipped'].includes(test.status));
+  assert.ok(!skipped, `Unexpected skip: ${skipped?.file}: ${skipped?.fullName}`);
   return {
     files: selected.length,
     total: owned.length,
     passed: passed.length,
-    skips,
-    parentLaunchedHelperProved: skips.some((entry) => entry.kind === 'parent-launched-helper'),
     lane,
     selectedCases: owned.map((test) => ({ file: test.file, title: test.fullName })),
-    laneExcluded:
-      lane === 'pr'
-        ? RELEASE_CASES.filter((test) => selected.some((file) => compiledTestFile(file) === test.file)).map(
-            ({ file, title }) => ({
-              file: selected.some((name) => name.startsWith('src/'))
-                ? file.replace(/^dist\//u, 'src/').replace(/\.js$/u, '.ts')
-                : file,
-              title,
-            }),
-          )
-        : cases.filter((test) => !releaseCase(test)).map((test) => ({ file: test.file, title: test.fullName })),
   };
 }
 
@@ -936,7 +849,6 @@ export function analyzeInventory(pack, cwd) {
     version: item.version,
     fileCount: paths.length,
     files,
-    currentTarballConsumerGate: 'unexecuted; issue90 owns the separately reviewed gate',
   };
 }
 
@@ -1009,13 +921,10 @@ function persist(directory, report) {
   if (report.observedTests)
     lines.push(
       `Observed test results (full success still requires validated proof): ${report.observedTests.files} files; ${report.observedTests.passed}/${report.observedTests.total} passed; ${report.observedTests.failed} failed`,
-      ...report.observedTests.skips.map((skip) => `OBSERVED SKIP ${skip.file}: ${skip.title}: ${skip.reason}`),
+      ...report.observedTests.skips.map((skip) => `OBSERVED SKIP ${skip.file}: ${skip.title}`),
     );
   if (report.tests)
-    lines.push(
-      `Tests: ${report.tests.files} files, ${report.tests.passed}/${report.tests.total} passed`,
-      ...report.tests.skips.map((skip) => `SKIP ${skip.title}: ${skip.reason}`),
-    );
+    lines.push(`Tests: ${report.tests.files} files, ${report.tests.passed}/${report.tests.total} passed`);
   if (report.error) lines.push(`Failure: ${report.error}`);
   if (report.coverage)
     lines.push(
@@ -1040,7 +949,6 @@ export async function runChecks({
   testFiles,
   buildPlugin = false,
   release,
-  install = false,
   stagedTree,
   signal,
   timeoutMs = 0,
@@ -1103,7 +1011,7 @@ export async function runChecks({
     );
     if (release) {
       assert.ok(
-        !fast && testFiles === undefined && !buildPlugin && !install && stagedTree === undefined,
+        !fast && testFiles === undefined && !buildPlugin && stagedTree === undefined,
         'Release scope cannot combine with ordinary/staged gates.',
       );
       const { validateReleaseEntry } = await import('./current-qualification.mjs');
@@ -1116,7 +1024,6 @@ export async function runChecks({
       report.release = {
         ...validated,
         contractSha256: createHash('sha256').update(readFileSync(validated.contractPath)).digest('hex'),
-        historicalInputSupplied: Boolean(environment.AI_DELIVERY_REAL_PACKAGE_ARCHIVE),
       };
       environment = {
         ...environment,
@@ -1128,10 +1035,6 @@ export async function runChecks({
       delete environment.AI_DELIVERY_RELEASE_CONTRACT;
     }
     assert.ok(Number.isSafeInteger(timeoutMs) && timeoutMs >= 0, 'Command timeout must be a nonnegative integer.');
-    assert.ok(
-      !fast || !install,
-      'Local fast/focused checks never install dependencies; complete explicit setup separately.',
-    );
     assert.ok(testFiles === undefined || fast, 'Explicit focused selection requires --fast.');
     assert.ok(!buildPlugin || testFiles !== undefined, 'Plugin bundling requires an explicit focused selection.');
     if (testFiles !== undefined) report.selectedTestFiles = selectFocusedTests(cwd, testFiles);
@@ -1180,19 +1083,7 @@ export async function runChecks({
           failed: cases.filter((test) => test.status === 'failed').length,
           skips: cases
             .filter((test) => ['pending', 'skipped'].includes(test.status))
-            .map((test) => {
-              const allowed = SKIP_ALLOWLIST.find(
-                (entry) => entry.file === compiledTestFile(test.file) && entry.title === test.fullName,
-              );
-              return {
-                file: test.file,
-                title: test.fullName,
-                reason:
-                  allowed?.kind === 'external-historical-qualification' && environment.AI_DELIVERY_REAL_PACKAGE_ARCHIVE
-                    ? 'Explicit historical archive input was supplied but qualification skipped; full-check validation rejects it.'
-                    : (allowed?.reason ?? 'Unexpected skip; full-check validation rejects it.'),
-              };
-            }),
+            .map((test) => ({ file: test.file, title: test.fullName })),
         };
       }
       persist(directory, report);
@@ -1208,7 +1099,7 @@ export async function runChecks({
     const testSelected = async (allTests) => {
       assert.ok(report.selectedTestFiles?.length, 'Selected test files are missing.');
       const testReport = join(directory, 'vitest.json');
-      const testRun = await run('tests', [
+      await run('tests', [
         process.execPath,
         join(cwd, 'node_modules/vitest/vitest.mjs'),
         'run',
@@ -1231,8 +1122,6 @@ export async function runChecks({
         /** @type {TestReport} */ (JSON.parse(readFileSync(testReport, 'utf8'))),
         report.selectedTestFiles,
         cwd,
-        readFileSync(testRun.stdoutPath, 'utf8'),
-        environment,
         release ? 'release' : 'pr',
       );
     };
@@ -1264,7 +1153,6 @@ export async function runChecks({
         'Release contract bytes changed during tests.',
       );
     } else {
-      if (install) await run('dependency-provisioning', [...npm, 'ci', '--no-audit', '--no-fund']);
       await run('format', [...npm, 'run', 'format:check']);
       await run('lint', [process.execPath, join(cwd, 'node_modules/oxlint/bin/oxlint')]);
       // Native declaration analysis runs once in the producer; fast mode stays noEmit.
@@ -1359,7 +1247,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (args[i] === '--fast') options.fast = true;
     else if (args[i] === '--test-file') (options.testFiles ??= []).push(args[++i]);
     else if (args[i] === '--build-plugin') options.buildPlugin = true;
-    else if (args[i] === '--install') options.install = true;
     else if (args[i] === '--results-dir') options.resultsDir = args[++i];
     else if (args[i] === '--staged-tree') options.stagedTree = args[++i];
     else if (args[i] === '--command-timeout-ms') options.timeoutMs = Number(args[++i]);

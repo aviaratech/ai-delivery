@@ -22,8 +22,8 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 // Consume the reviewed runner's public evidence ABI without changing its
 // independent JavaScript type-check policy in this focused helper check.
-const { FULL_GATES, SKIP_ALLOWLIST, treeIdentity, compiledTestFile } =
-  /** @type {{compiledTestFile:(file:string)=>string,FULL_GATES:string[],SKIP_ALLOWLIST:{file:string,title:string,kind:string}[],treeIdentity:(cwd:string)=>{kind:string,sha256:string,fileCount:number}}} */ (
+const { FULL_GATES, treeIdentity } =
+  /** @type {{FULL_GATES:string[],treeIdentity:(cwd:string)=>{kind:string,sha256:string,fileCount:number}}} */ (
     await import(new URL('./checks.mjs', import.meta.url).href)
   );
 
@@ -424,28 +424,19 @@ export function verifyProducerJoin(contract, candidate) {
     'Canonical gates or owned cleanup are incomplete',
   );
   const tests = record(checks.tests, 'producer');
-  if (!Array.isArray(checks.selectedTestFiles) || !Array.isArray(tests.skips))
-    throw new ConsumerFailure('producer', 'Canonical test selection or skip proof is missing');
+  if (!Array.isArray(checks.selectedTestFiles))
+    throw new ConsumerFailure('producer', 'Canonical test selection is missing');
   requireProof(
     Number.isSafeInteger(tests.files) &&
       Number(tests.files) > 0 &&
       tests.files === checks.selectedTestFiles.length &&
       Number.isSafeInteger(tests.passed) &&
       Number(tests.passed) > 0 &&
-      tests.total === Number(tests.passed) + tests.skips.length &&
+      tests.total === tests.passed &&
       new Set(checks.selectedTestFiles).size === checks.selectedTestFiles.length &&
-      checks.selectedTestFiles.every((value) => typeof value === 'string' && /^src\/.*\.test\.ts$/u.test(value)) &&
-      tests.skips.every((value) => {
-        const skip = record(value, 'producer');
-        return SKIP_ALLOWLIST.some(
-          (allowed) =>
-            allowed.file === compiledTestFile(string(skip.file, 'producer')) &&
-            allowed.title === skip.title &&
-            allowed.kind === skip.kind,
-        );
-      }),
+      checks.selectedTestFiles.every((value) => typeof value === 'string' && /^src\/.*\.test\.ts$/u.test(value)),
     'producer',
-    'Canonical tests are zero, incomplete, or contain unreviewed skips',
+    'Canonical tests are zero or incomplete',
   );
   const toolchain = record(checks.toolchain, 'producer');
   for (const [name, version, executable] of [
