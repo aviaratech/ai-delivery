@@ -56,6 +56,7 @@ import {
   replaceBlockedBy,
   replaceParentIssue,
   resolveNativeRelationshipTargets,
+  requireParentRoom,
 } from './github/relationships.js';
 import { prepareBlockerGuard, OverrideReason } from './services/blockerGuardService.js';
 import { type RepoCoordinates } from './github/repo.js';
@@ -643,6 +644,8 @@ export async function createIssue(
       input.body = prior.body ?? '';
     } else input.body = `${input.body}\n\n${marker}`;
   }
+  if (!prior && input.parentIssueNumber !== undefined)
+    requireParentRoom(input.parentIssueNumber, targets.parentSubIssues);
   const created = prior
     ? { data: prior }
     : await clients.rest.issues.create({
@@ -1694,7 +1697,7 @@ async function prepareIssueUpdate(context: DeliveryContext, input: UpdateIssueIn
       repo,
       rest: clients.rest,
     });
-    await resolveNativeRelationshipTargets({
+    const requested = await resolveNativeRelationshipTargets({
       blockers: input.blockedBy ?? [],
       ...(input.parentIssueNumber === undefined || input.parentIssueNumber === null
         ? {}
@@ -1702,6 +1705,8 @@ async function prepareIssueUpdate(context: DeliveryContext, input: UpdateIssueIn
       repo,
       rest: clients.rest,
     });
+    if (typeof input.parentIssueNumber === 'number' && input.parentIssueNumber !== current.parentNumber)
+      requireParentRoom(input.parentIssueNumber, requested.parentSubIssues);
   }
   const beforeAdd =
     input.blockedBy !== undefined || input.blocks !== undefined
@@ -2578,6 +2583,7 @@ function localBatchFailureReason(error: unknown): string | undefined {
     return message;
   if (message.startsWith('Unknown repository label(s): '))
     return 'One or more requested labels do not exist in the selected repository.';
+  if (/^Issue #\d+ already has 100 sub-issues, /u.test(message)) return message;
   if (/^Adding a blocker to active issue #\d+ requires overrideReason\.$/u.test(message))
     return 'Adding a blocker to an active issue requires overrideReason.';
   if (/^Project status for dependent #\d+ is unresolved; dependency additions were refused\.$/u.test(message))

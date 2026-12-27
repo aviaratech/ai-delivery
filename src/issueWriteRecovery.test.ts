@@ -103,6 +103,39 @@ test('create establishes Project status before parent and blockers and reuses co
   assert.deepEqual(f.writes, writes, 'a completed retry must not repeat native writes');
 });
 
+function reportSubIssues(f: ReturnType<typeof fixture>, total: () => number) {
+  const rest = f.context.clients.rest;
+  const get = rest.issues.get.bind(rest.issues);
+  rest.issues.get = (async (args: Parameters<typeof get>[0]) => {
+    const result = await get(args);
+    return args!.issue_number === 19 ? { data: { ...result.data, sub_issues_summary: { total: total() } } } : result;
+  }) as typeof rest.issues.get;
+}
+
+test('create naming a full parent is refused before any write', async () => {
+  const f = fixture();
+  reportSubIssues(f, () => 100);
+  await assert.rejects(
+    createIssue(f.context, { ...f.createInput, ...intent }),
+    /Issue #19 already has 100 sub-issues/u,
+  );
+  assert.deepEqual(f.writes, []);
+});
+
+test('a retry completes a partial create whose ticket took the parent’s last slot', async () => {
+  const f = fixture();
+  let total = 99;
+  reportSubIssues(f, () => total);
+  const input = { ...f.createInput, ...intent };
+  f.controls.failAdd = true;
+  await assert.rejects(createIssue(f.context, input), /blockers/u);
+  assert.equal(f.parent(), 19);
+  total = 100;
+  f.controls.failAdd = false;
+  await createIssue(f.context, input);
+  assert.deepEqual([...f.edges.get(20)!], [18]);
+});
+
 test('same opId completes a failed dependency step once and identifies remaining work', async () => {
   const f = fixture();
   f.controls.failAdd = true;

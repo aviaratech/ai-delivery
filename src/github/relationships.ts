@@ -5,7 +5,7 @@ import * as z from 'zod/v4';
 import type { RepoCoordinates } from './repo.js';
 
 import { CLIError, formatError, logInfo } from '../logger.js';
-import { CollectionLimitError } from '../errors.js';
+import { CollectionLimitError, DeliveryError } from '../errors.js';
 
 export interface NativeBlockerRelationship {
   id: string;
@@ -24,6 +24,7 @@ export interface NativeBlockerRelationshipReadback {
 
 export interface NativeRelationshipTargets {
   blockerNodeIds: ReadonlyMap<number, string>;
+  parentSubIssues?: number;
   unresolvedBlockers: number[];
 }
 
@@ -542,10 +543,20 @@ export async function resolveNativeRelationshipTargets({
     blockerNodeIds.set(blocker, target.nodeId);
     if (target.state === 'OPEN') unresolvedBlockers.push(blocker);
   }
-  if (parentIssueNumber !== undefined) {
-    await requireIssueTarget({ issueNumber: parentIssueNumber, relationship: 'parent', repo, rest });
-  }
-  return { blockerNodeIds, unresolvedBlockers };
+  const parentSubIssues =
+    parentIssueNumber === undefined
+      ? undefined
+      : (await requireIssueTarget({ issueNumber: parentIssueNumber, relationship: 'parent', repo, rest }))
+          .sub_issues_summary?.total;
+  return { blockerNodeIds, ...(parentSubIssues === undefined ? {} : { parentSubIssues }), unresolvedBlockers };
+}
+
+/** GitHub allows a parent 100 sub-issues, so refuse before the first write. */
+export function requireParentRoom(parentIssueNumber: number, subIssues: number | undefined): void {
+  if (subIssues !== undefined && subIssues >= 100)
+    throw new DeliveryError(
+      `Issue #${String(parentIssueNumber)} already has 100 sub-issues, GitHub's limit. Choose another parent or remove one first.`,
+    );
 }
 
 async function issueNumberToId({ issueNumber, repo, rest }: IssueNodeParams): Promise<number> {
@@ -613,13 +624,14 @@ async function requireIssueTarget({
   relationship,
   repo,
   rest,
-}: IssueNodeParams & { relationship: string }): Promise<void> {
+}: IssueNodeParams & { relationship: string }) {
   try {
-    await rest.issues.get({
+    const { data } = await rest.issues.get({
       issue_number: issueNumber,
       owner: repo.owner,
       repo: repo.repo,
     });
+    return data;
   } catch (error: unknown) {
     throw new CLIError(`Unable to resolve ${relationship} issue #${String(issueNumber)}: ${formatError(error)}.`);
   }
