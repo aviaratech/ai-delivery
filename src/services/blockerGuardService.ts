@@ -9,6 +9,7 @@ import {
   projectSettingsFromDeliveryConfig,
 } from '../github/projectDelivery.js';
 import { getNativeBlockerRelationships } from '../github/relationships.js';
+import { findRecentIssueComments } from '../github/issueComments.js';
 import { readIssueHistory } from '../github/issueHistory.js';
 import { isDesignTitle } from '../issueContract.js';
 
@@ -136,29 +137,13 @@ export async function prepareBlockerGuard(
       observedStatus: 'In Progress',
     };
     const marker = `<!-- ai-delivery:blocker-override@1:${digestValue({ repository: context.config.repository.toLowerCase(), projectId: configuration.projectId, dependentId: edge.issueNodeId, blockerId: edge.blockerNodeId, episode })} -->`;
-    const matches: { id: number; body?: string | null }[] = [];
-    let complete = false;
-    for (let page = 1; page <= 20; page++) {
-      const comments = (
-        await context.clients.rest.issues.listComments({
-          ...context.repo,
-          issue_number: edge.issueNumber,
-          per_page: 100,
-          page,
-        })
-      ).data;
-      matches.push(
-        ...comments.filter(
-          (value) =>
-            value.body?.includes(marker) && value.user?.login.toLowerCase() === authority.actorLogin.toLowerCase(),
-        ),
-      );
-      if (comments.length < 100) {
-        complete = true;
-        break;
-      }
-    }
-    if (!complete || matches.length > 1)
+    const matches = await findRecentIssueComments(
+      context,
+      edge.issueNumber,
+      (value) =>
+        value.body?.includes(marker) === true && value.user?.login.toLowerCase() === authority.actorLogin.toLowerCase(),
+    );
+    if (matches.length > 1)
       throw new DeliveryError('Override comment search is incomplete or has duplicate authoritative markers.');
     const render = (evidence: typeof identity & { observedAt: string }) =>
       `Blocker override requested for ${context.config.repository}#${edge.issueNumber} blocked by #${edge.blocker}.\n\n${marker}\n\n\`\`\`json\n${JSON.stringify(evidence, null, 2)}\n\`\`\``;

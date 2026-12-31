@@ -18,6 +18,7 @@ import {
   type RateLimitDiagnostics,
 } from './errors.js';
 import { createDeliveryGitHubClients, type GitHubClients } from './github/client.js';
+import { findRecentIssueComments } from './github/issueComments.js';
 import {
   NATIVE_ISSUE_API_VERSION,
   applyNativeIssueDates,
@@ -141,29 +142,17 @@ async function writeAuthenticatedIssueComment(
     const issue = (await context.clients.rest.issues.get({ ...context.repo, issue_number: input.issueNumber })).data;
     if ('pull_request' in issue || issue.number !== input.issueNumber)
       throw new DeliveryError('Issue comment target is not the requested issue.');
-    const matches = [];
-    for (let page = 1; page <= 20; page += 1) {
-      const batch = (
-        await context.clients.rest.issues.listComments({
-          ...context.repo,
-          issue_number: input.issueNumber,
-          page,
-          per_page: 100,
-        })
-      ).data;
-      matches.push(
-        ...batch.filter(
-          (comment) =>
-            (marker === undefined
-              ? comment.body === body
-              : rawMarker === undefined
-                ? comment.body?.endsWith(marker)
-                : comment.body?.includes(marker)) && comment.user?.login.toLowerCase() === actor.toLowerCase(),
-        ),
-      );
-      if (batch.length < 100) break;
-      if (page === 20) throw new DeliveryError('Issue comment history exceeds the bounded readback window.');
-    }
+    const matches = await findRecentIssueComments(
+      context,
+      input.issueNumber,
+      (comment) =>
+        (marker === undefined
+          ? comment.body === body
+          : rawMarker === undefined
+            ? comment.body?.endsWith(marker) === true
+            : comment.body?.includes(marker) === true) && comment.user?.login.toLowerCase() === actor.toLowerCase(),
+      issue.comments,
+    );
     if (matches.length > 1) throw new DeliveryError('Issue comment has duplicate authored retry matches.');
     const existing = matches[0];
     if (rawMarker !== undefined && existing && existing.body !== body)
@@ -2311,28 +2300,11 @@ async function findUpdateComment(
   if (!context.clients.authenticatedAuthor) throw new DeliveryError('Authenticated update journal author is missing.');
   const actor = (await context.clients.authenticatedAuthor()).actorLogin;
   if (!actor) throw new DeliveryError('Update journal author identity is missing.');
-  const matches: { id: number; html_url: string }[] = [];
-  let complete = false;
-  for (let page = 1; page <= 20; page++) {
-    const comments = (
-      await context.clients.rest.issues.listComments({
-        ...context.repo,
-        issue_number: issueNumber,
-        per_page: 100,
-        page,
-      })
-    ).data;
-    matches.push(
-      ...comments.filter(
-        (comment) => comment.user?.login?.toLowerCase() === actor.toLowerCase() && comment.body === body,
-      ),
-    );
-    if (comments.length < 100) {
-      complete = true;
-      break;
-    }
-  }
-  if (!complete) throw new DeliveryError('Update journal readback exceeds the bounded history window.');
+  const matches = await findRecentIssueComments(
+    context,
+    issueNumber,
+    (comment) => comment.user?.login?.toLowerCase() === actor.toLowerCase() && comment.body === body,
+  );
   if (matches.length > 1) throw new DeliveryError('Issue comment has duplicate authored retry matches.');
   if (!matches[0]) return null;
   return { ...(await readAuthoredIssueComment(context, issueNumber, matches[0], body, actor)), reused: true };
@@ -2566,7 +2538,6 @@ function localBatchFailureReason(error: unknown): string | undefined {
       'Issue comment readback disagrees with the authored issue comment.',
       'Authenticated update journal author is missing.',
       'Update journal author identity is missing.',
-      'Update journal readback exceeds the bounded history window.',
       'An issue cannot be its own parent or blocker.',
       'Native blockers must be unique.',
       'Native Points and Priority catalogs must select distinct issue fields.',

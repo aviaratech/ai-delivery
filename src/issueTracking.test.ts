@@ -25,6 +25,7 @@ function updateFixture() {
     title: '  Prior <title>\r\n',
     body: '\nprior & body\t ',
     state: 'open',
+    comments: 0,
     html_url: 'https://github.com/example/widget/issues/17',
   };
   const controls = {

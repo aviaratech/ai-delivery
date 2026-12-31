@@ -26,6 +26,7 @@ export function issue63Fixture() {
         title: ready.title,
         body: renderIssueBody(ready),
         state: 'open',
+        comments: 0,
         created_at: '2026-01-01T00:00:00Z',
         html_url: `https://github.com/example/widget/issues/${number}`,
         type: { name: 'Task' },

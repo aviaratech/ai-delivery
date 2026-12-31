@@ -242,7 +242,7 @@ test('canonical comment writes read back and recover a lost response without dup
       },
       rest: {
         issues: {
-          get: async () => ({ data: { number: 17, state: 'open' } }),
+          get: async () => ({ data: { number: 17, state: 'open', comments: 0 } }),
           listComments: async () => ({ data: stored }),
           createComment: async (input: { body: string }) => {
             const id = 91 + stored.length;
@@ -337,6 +337,80 @@ test('canonical comment writes read back and recover a lost response without dup
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+function historyFixture(count: number) {
+  const stored = Array.from({ length: count }, (_, index) => ({
+    id: index + 1,
+    body: `Earlier note ${String(index + 1)}`,
+    html_url: `https://github.com/example/widget/issues/17#issuecomment-${String(index + 1)}`,
+    issue_url: 'https://api.github.com/repos/example/widget/issues/17',
+    user: { login: 'operator' },
+  }));
+  const pages: number[] = [];
+  const state = { loseResponse: false };
+  const context = {
+    repo: { owner: 'example', repo: 'widget' },
+    clients: {
+      role: 'author',
+      authenticatedAuthor: async () => ({ actorLogin: 'operator', credentialIdentity: 'user:1' }),
+      rest: {
+        issues: {
+          get: async () => ({ data: { number: 17, state: 'open', comments: stored.length } }),
+          listComments: async ({ page, per_page }: { page: number; per_page: number }) => {
+            pages.push(page);
+            return { data: stored.slice((page - 1) * per_page, page * per_page) };
+          },
+          createComment: async (input: { body: string }) => {
+            const id = stored.length + 1;
+            const data = {
+              ...stored[0]!,
+              id,
+              body: input.body,
+              html_url: `https://github.com/example/widget/issues/17#issuecomment-${String(id)}`,
+            };
+            stored.push(data);
+            if (state.loseResponse) {
+              state.loseResponse = false;
+              throw new Error('response lost');
+            }
+            return { data };
+          },
+          getComment: async (input: { comment_id: number }) => ({
+            data: stored.find((item) => item.id === input.comment_id),
+          }),
+        },
+      },
+    },
+  } as unknown as DeliveryContext;
+  return { context, stored, pages, state };
+}
+
+test('a comment posts and a retry finds it on an issue with more than 2,000 comments (#475)', async () => {
+  const f = historyFixture(2060);
+  const posted = await issue.commentIssue(f.context, { issueNumber: 17, body: 'A new note.' });
+  assert.equal(posted.reused, false);
+  assert.equal(posted.commentId, 2061);
+
+  f.state.loseResponse = true;
+  await assert.rejects(issue.commentIssue(f.context, { issueNumber: 17, body: 'A lost note.' }), /response lost/u);
+  const retried = await issue.commentIssue(f.context, { issueNumber: 17, body: 'A lost note.' });
+  assert.equal(retried.reused, true);
+  assert.equal(retried.commentId, 2062);
+  assert.equal(f.stored.length, 2062);
+
+  f.stored.push({ ...f.stored.at(-1)!, id: 2063 });
+  await assert.rejects(
+    issue.commentIssue(f.context, { issueNumber: 17, body: 'A lost note.' }),
+    /duplicate authored retry matches/u,
+  );
+  assert.equal(f.stored.length, 2063);
+});
+
+test('a short comment history is read from page 1 only', async () => {
+  const f = historyFixture(5);
+  await issue.commentIssue(f.context, { issueNumber: 17, body: 'A new note.' });
+  assert.deepEqual(f.pages, [1]);
 });
 
 test('length cap keeps the summary visible and moves every excess field into collapsed detail', () => {

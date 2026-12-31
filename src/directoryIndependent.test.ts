@@ -285,7 +285,7 @@ describe('per-call repository selection', () => {
             issues: {
               get: async (input: { owner: string; repo: string; issue_number: number }) => {
                 journalTargets.push(`${input.owner}/${input.repo}`);
-                return { data: { number: input.issue_number } };
+                return { data: { number: input.issue_number, comments: 0 } };
               },
               listComments: async (input: { owner: string; repo: string; issue_number: number }) => ({
                 data: stored.filter(
