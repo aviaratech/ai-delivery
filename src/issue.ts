@@ -1642,7 +1642,16 @@ async function prepareIssueUpdate(context: DeliveryContext, input: UpdateIssueIn
     throw new DeliveryError('A superseding issue must be a different positive issue number.');
   const { clients, config, repo } = context;
   const preserveArchived = Object.keys(input).every((key) =>
-    ['issueNumber', 'title', 'state', 'closeReason', 'closeout', 'supersededBy', 'preserveHistory'].includes(key),
+    [
+      'issueNumber',
+      'title',
+      'state',
+      'closeReason',
+      'closeout',
+      'supersededBy',
+      'preserveHistory',
+      'parentIssueNumber',
+    ].includes(key),
   );
   const dateChanges = await prepareIssueDates(context, input);
   const { info: currentContent, issueNodeId } = await readIssueInfo(context, input.issueNumber);

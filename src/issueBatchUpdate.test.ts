@@ -1156,6 +1156,26 @@ test('closing an issue whose archived Project item already shows Done reports ap
   assert.deepEqual(result.summary, { total: 1, applied: 1, planned: 0, unchanged: 0, failed: 0, rateLimits: [] });
 });
 
+// Recorded Dec 30 (aviaratech/ai-delivery#473): unlinking a closed child with an archived Project item was refused.
+test('a parent-only update drops or sets the parent of an archived item without a Project write', async () => {
+  const f = batchFixture();
+  f.controls.archived = true;
+  for (const number of [1, 2]) {
+    f.rows.get(number)!.state = 'closed';
+    f.statuses.set(number, 'Shipped');
+  }
+  f.parents.set(1, 5);
+  const result = await runBatch({
+    items: [
+      { issueNumber: 1, parentIssueNumber: null },
+      { issueNumber: 2, parentIssueNumber: 5 },
+    ],
+  });
+  assert.deepEqual(result.summary, { total: 2, applied: 2, planned: 0, unchanged: 0, failed: 0, rateLimits: [] });
+  assert.deepEqual([...f.parents], [[2, 5]]);
+  assert.ok(!f.writes.includes('project'));
+});
+
 // #65: GitHub's PR-linked workflow may move an issue to Project #4's optional In Review option.
 test('an In Review item reads as active work, survives In Progress and moves to Done on close', async () => {
   const f = batchFixture();
