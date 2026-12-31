@@ -17,6 +17,7 @@ interface StoredIssue {
   number: number;
   id: number;
   node_id: string;
+  comments: number;
   title: string;
   body: string;
   state: string;
@@ -55,6 +56,7 @@ function trackingRepository() {
       title,
       body,
       state: 'open',
+      comments: 0,
       type: { name: 'Task' },
       labels: [],
       html_url: `https://github.com/example/widget/issues/${String(number)}`,

@@ -276,6 +276,7 @@ export function inertTarget(
       number,
       id: 100 + number,
       node_id: `ISSUE${number}`,
+      comments: 0,
       title: state.title,
       body: state.body,
       state: state.issueState,

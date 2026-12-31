@@ -26,6 +26,7 @@ function batchFixture() {
           title: `Synthetic item ${number}`,
           body: renderIssueBody(IssueFields.parse({ title: `Synthetic item ${number}`, draft: true })),
           state: 'open',
+          comments: 0,
           type: { name: 'Task' },
           labels: [] as string[],
           milestone: null,
@@ -1143,6 +1144,37 @@ test('closure reuse refuses duplicate authored journals and corrupted authoritat
     assert.equal((await runBatch(input)).results[0]!.status, 'failed', mode);
     assert.equal(f.writes.length, writes);
   }
+});
+
+test('a status change with a reason reads its comment back past 2,000 comments (#475)', async () => {
+  const f = batchFixture();
+  const url = 'https://api.github.com/repos/example/widget/issues/1';
+  for (let id = 1; id <= 2060; id += 1)
+    f.comments.push({ id, body: 'Earlier note', html_url: '', user: { login: 'operator' }, issue_url: url });
+  Object.assign(f.rows.get(1)!, { comments: 2060 });
+  f.context.clients.rest.issues.listComments = (async ({ page, per_page }: { page: number; per_page: number }) => ({
+    data: f.comments.slice((page - 1) * per_page, page * per_page),
+  })) as never;
+  // A status change also checks which issue its blocker evidence is about.
+  const graphql = f.context.clients.graphql;
+  f.context.clients.graphql = (async (query: string, variables: Record<string, unknown>) => {
+    const response = await graphql<{ repository?: { issue: object } }>(query, variables);
+    if (query.includes('blockedBy(first:'))
+      Object.assign(response.repository!.issue, {
+        id: 'ISSUE1',
+        number: 1,
+        repository: { nameWithOwner: 'example/widget' },
+      });
+    return response;
+  }) as typeof graphql;
+  const result = await runBatch({
+    items: [{ issueNumber: 1, projectStatus: { status: 'Todo', reason: 'Prerequisite closed.' } }],
+  });
+  assert.equal(result.results[0]!.status, 'applied', result.results[0]!.reason);
+  assert.equal(result.results[0]!.readback!.projectStatus, 'Todo');
+  const posted = f.comments.at(-1)!;
+  assert.ok(posted.body.includes('Prerequisite closed.'));
+  assert.equal(f.comments.length, 2061);
 });
 
 // Recorded Oct 31 (aviaratech/ai-delivery#240): closing #171 and #178 reported "failed", although GitHub
