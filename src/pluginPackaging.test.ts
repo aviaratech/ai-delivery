@@ -132,7 +132,7 @@ const configuration=${JSON.stringify(syntheticDiscoveryConfig)};
 const comments=[];
 const fields=[configuration.native.points,configuration.native.priority].map(field=>({id:Number(field.databaseId),name:field.name,data_type:'single_select',options:field.values.map(name=>({name:String(name)}))}));
 let fieldValues=[];
-let issue={id:117,number:17,node_id:'ISSUE17',title:'Widget',body:'',state:'open',labels:[],html_url:'https://github.com/example/b/issues/17'};
+let issue={id:117,number:17,node_id:'ISSUE17',title:'Widget',body:'',state:'open',comments:0,labels:[],html_url:'https://github.com/example/b/issues/17'};
 const page=nodes=>({nodes,pageInfo:{hasNextPage:false,endCursor:null}});
 globalThis.fetch=async(url,init)=>{
   const requests=existsSync(${JSON.stringify(calls)})?JSON.parse(readFileSync(${JSON.stringify(calls)},'utf8')):[];
